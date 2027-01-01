@@ -8,7 +8,7 @@ import (
 )
 
 // knownSystemBinaryPaths lists trusted absolute locations for fixed OS/system
-// utilities so Kopos does not rely on mutable PATH entries before standard
+// utilities so Roboticus does not rely on mutable PATH entries before standard
 // system directories (KOP-166, Sonar go:S4036).
 var knownSystemBinaryPaths = map[string][]string{
 	"open":            {"/usr/bin/open"},

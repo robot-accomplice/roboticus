@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/hostresources"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/hostresources"
+	"roboticus/internal/llm"
 )
 
 // DomainModelFit is the stable name of the advisory local-model right-sizing domain.
@@ -41,8 +41,7 @@ func (d modelFitDomain) Repair(ctx context.Context, _ bool) (DomainReport, error
 	primary := strings.TrimSpace(d.cfg.Models.Primary)
 	if !d.cfg.Models.LocalChatHost.Enable && primary != "" &&
 		primary != core.DefaultPrimaryModel() &&
-		primary != "bundled-local" &&
-		!strings.HasPrefix(primary, "bundled-llama.cpp/") {
+		!strings.HasPrefix(primary, core.BundledRuntimeName+"/") {
 		return report, nil
 	}
 
@@ -82,7 +81,7 @@ func (d modelFitDomain) Repair(ctx context.Context, _ bool) (DomainReport, error
 	report.Proposed = []Action{{
 		Summary: fmt.Sprintf("%s. Switch the local chat model to %s (%s). %s",
 			rec.Conclusion, rec.RecommendedID, rec.RecommendedLabel, rec.Evidence),
-		Reversal: "advisory only; switch via the Models page or `kopos models install`, which downloads + pins + restarts",
+		Reversal: "advisory only; switch via the Models page or `roboticus models install`, which downloads + pins + restarts",
 	}}
 	return report, nil
 }

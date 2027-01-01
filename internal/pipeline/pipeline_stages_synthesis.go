@@ -3,8 +3,8 @@ package pipeline
 
 import (
 	"context"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 func (p *Pipeline) loadSessionByID(ctx context.Context, sessionID string, input Input) (*Session, error) {

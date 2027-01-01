@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 // WHY. A recall run recorded under a candidate name that retrieval did not use would put a false

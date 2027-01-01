@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agency"
-	"kopos/internal/core"
+	"roboticus/internal/agency"
+	"roboticus/internal/core"
 )
 
 // fakeVaultSearch is a deterministic stand-in for the Obsidian vault search port.

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 // workspaceRecordingExecutor records the workspace of the session the loop ran on, which is

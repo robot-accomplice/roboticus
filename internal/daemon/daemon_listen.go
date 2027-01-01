@@ -13,16 +13,16 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/audiocapture"
-	"kopos/internal/camera"
-	"kopos/internal/core"
-	"kopos/internal/errbus"
-	"kopos/internal/listen"
-	"kopos/internal/llm"
-	"kopos/internal/mediadevices"
-	"kopos/internal/pipeline"
-	"kopos/internal/pipeline/inflight"
-	"kopos/internal/voice"
+	"roboticus/internal/audiocapture"
+	"roboticus/internal/camera"
+	"roboticus/internal/core"
+	"roboticus/internal/errbus"
+	"roboticus/internal/listen"
+	"roboticus/internal/llm"
+	"roboticus/internal/mediadevices"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/pipeline/inflight"
+	"roboticus/internal/voice"
 )
 
 // startListenSession starts the always-on listen loop when [listen] is enabled,
@@ -372,7 +372,7 @@ func (d *Daemon) speakListenReply(ctx context.Context, text string) {
 		if ext == "" {
 			ext = "wav"
 		}
-		tmp, err := os.CreateTemp("", "kopos-tts-*."+ext)
+		tmp, err := os.CreateTemp("", "roboticus-tts-*."+ext)
 		if err != nil {
 			return err
 		}

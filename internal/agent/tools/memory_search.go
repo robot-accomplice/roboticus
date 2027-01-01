@@ -9,9 +9,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent/memory"
-	"kopos/internal/db"
-	"kopos/internal/textutil"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/db"
+	"roboticus/internal/textutil"
 )
 
 // memResult is one retrieved memory candidate. SourceTable/Category are internal

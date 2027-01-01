@@ -12,13 +12,13 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/agent"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/agent"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
 )
 
 // fileWriteToolNames are the tools whose invocation DELIVERS an artifact to

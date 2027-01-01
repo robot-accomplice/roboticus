@@ -3,10 +3,10 @@ package api
 import (
 	"context"
 
-	"kopos/internal/appstate"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/schedule"
+	"roboticus/internal/appstate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/schedule"
 )
 
 // cronFeatureGate builds the gate that run-now paths check, from the active profile's kept app

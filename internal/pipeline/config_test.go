@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/guards"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/guards"
 )
 
 // TestPresetBenchmark_NoDedup pins the fix for the parallel-exercise dedup

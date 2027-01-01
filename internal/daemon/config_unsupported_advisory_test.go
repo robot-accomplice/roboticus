@@ -9,7 +9,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // The advisory must NAME the offending keys, not merely report that some exist.
@@ -30,7 +30,7 @@ import (
 // sibling warnPopulatedButDisabledSections, in the one place boot raises coherence advisories.
 func TestWarnUnsupportedConfigKeys_NamesTheKeys(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "kopos.toml")
+	path := filepath.Join(dir, "roboticus.toml")
 	if err := os.WriteFile(path, []byte("[agent]\nname = \"x\"\nnmae = \"typo\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestWarnUnsupportedConfigKeys_NamesTheKeys(t *testing.T) {
 
 // A clean config must stay silent, or the advisory becomes noise every boot and gets scrolled past.
 func TestWarnUnsupportedConfigKeys_CleanConfigIsSilent(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(path, []byte("[agent]\nname = \"x\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

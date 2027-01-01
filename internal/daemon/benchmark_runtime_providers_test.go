@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // pruneUnreachableBundledChat must drop ONLY the bundled-llama.cpp provider when the
@@ -232,7 +232,7 @@ func TestEnsureBenchmarkChatSidecar_AcceptsFullPathModelID(t *testing.T) {
 	}
 
 	t.Run("full path to the pinned file is adopted", func(t *testing.T) {
-		serve(t, "/Users/someone/.kopos/models/"+want)
+		serve(t, "/Users/someone/.roboticus/models/"+want)
 		stop, started, err := ensureBenchmarkChatSidecar(context.Background(), &cfg)
 		defer stop()
 		if err != nil || started {
@@ -241,7 +241,7 @@ func TestEnsureBenchmarkChatSidecar_AcceptsFullPathModelID(t *testing.T) {
 	})
 
 	t.Run("full path to a different file is refused", func(t *testing.T) {
-		serve(t, "/Users/someone/.kopos/models/some-other-model-q4_k_m.gguf")
+		serve(t, "/Users/someone/.roboticus/models/some-other-model-q4_k_m.gguf")
 		stop, started, err := ensureBenchmarkChatSidecar(context.Background(), &cfg)
 		defer stop()
 		if err == nil || started {

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // MailMessageRow is one stored mail_messages row. Direction is the stored text ("inbound" or

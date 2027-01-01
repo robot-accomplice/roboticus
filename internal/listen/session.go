@@ -10,13 +10,13 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/audiocapture"
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/mediaingress"
-	"kopos/internal/pipeline"
-	"kopos/internal/textutil"
-	"kopos/internal/voice"
+	"roboticus/internal/audiocapture"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/mediaingress"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/textutil"
+	"roboticus/internal/voice"
 )
 
 const (
@@ -267,15 +267,14 @@ func (s *Session) handleSegment(parent context.Context, segment []int16) {
 	}
 	now := time.Now()
 	var remainder string
-	var matched bool
 	if s.cfg.AlwaysRespond {
 		heard := strings.TrimSpace(result.Text)
 		if isNonSpeechTranscript(heard) {
 			return
 		}
 		remainder = heard
-		matched = true
 	} else {
+		var matched bool
 		remainder, matched = MatchWakeAny(result.Text, s.cfg.WakePhrase, s.cfg.WakeAliases)
 		if !matched {
 			heard := strings.TrimSpace(result.Text)
@@ -283,7 +282,6 @@ func (s *Session) handleSegment(parent context.Context, segment []int16) {
 				return
 			}
 			if heard != "" && now.Before(s.wakeArmedUntil) {
-				matched = true
 				remainder = heard
 				s.wakeArmedUntil = time.Time{}
 			} else {

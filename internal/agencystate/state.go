@@ -7,8 +7,8 @@ import (
 	"errors"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 type Snapshot struct {

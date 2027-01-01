@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"kopos/internal/pathargs"
+	"roboticus/internal/pathargs"
 )
 
 

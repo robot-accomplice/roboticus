@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // A rating must land on the turn the reply came from. The dashboard paired replies with turns

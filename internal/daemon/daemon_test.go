@@ -5,8 +5,8 @@ import (
 
 	"github.com/kardianos/service"
 
-	"kopos/internal/agent/skills"
-	"kopos/internal/core"
+	"roboticus/internal/agent/skills"
+	"roboticus/internal/core"
 )
 
 func TestServiceConfig(t *testing.T) {
@@ -14,7 +14,7 @@ func TestServiceConfig(t *testing.T) {
 	if cfg == nil {
 		t.Fatal("should not be nil")
 	}
-	if cfg.Name != "kopos" {
+	if cfg.Name != "roboticus" {
 		t.Errorf("name = %s", cfg.Name)
 	}
 	if cfg.DisplayName == "" {

@@ -12,9 +12,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/redact"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/redact"
 )
 
 // Review layers: the permanent store a held candidate goes to when the operator approves it.

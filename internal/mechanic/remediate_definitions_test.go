@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestRemediateUnsoundDefinition(t *testing.T) {

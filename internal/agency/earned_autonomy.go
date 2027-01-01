@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ClassAnswers is how often the principal confirmed and declined decisions of one class.

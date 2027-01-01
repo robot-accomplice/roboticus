@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 // initConfig is the only point in the process that knows BOTH the instance root and the
@@ -19,18 +19,18 @@ func TestInitConfig_ProfileRecordsTheInstanceRoot(t *testing.T) {
 
 	isolateInitConfig(t)
 
-	instance := filepath.Join(home, ".kopos")
+	instance := filepath.Join(home, ".roboticus")
 	profileDir := filepath.Join(instance, "profiles", "pm")
 	if err := os.MkdirAll(profileDir, 0o755); err != nil {
 		t.Fatalf("make profile dir: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(profileDir, "kopos.toml"), []byte("[server]\nport = 4455\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(profileDir, "roboticus.toml"), []byte("[server]\nport = 4455\n"), 0o600); err != nil {
 		t.Fatalf("write profile config: %v", err)
 	}
 
 	cfgFile = ""
-	t.Setenv("KOPOS_CONFIG", "")
-	t.Setenv("KOPOS_PROFILE", "pm")
+	t.Setenv("ROBOTICUS_CONFIG", "")
+	t.Setenv("ROBOTICUS_PROFILE", "pm")
 
 	initConfig()
 

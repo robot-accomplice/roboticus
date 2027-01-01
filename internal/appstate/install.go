@@ -11,11 +11,11 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/skillstate"
-	"kopos/internal/themestate"
-	"kopos/internal/version"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/skillstate"
+	"roboticus/internal/themestate"
+	"roboticus/internal/version"
 )
 
 // InstallOptions configures a local-source app install.
@@ -72,8 +72,8 @@ func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, e
 		// merely shares the manifest's name. core.InstanceDirExplicit states the rule
 		// this discharges: "I could not tell which instance this is" and "delete the
 		// contents of this instance" must never combine into a guess.
-		if _, cfgErr := os.Stat(filepath.Join(profileDir, "kopos.toml")); cfgErr != nil {
-			return nil, fmt.Errorf("refusing to overwrite %s: it has no kopos.toml, so it is not a profile. Remove it by hand if you want this name", profileDir)
+		if _, cfgErr := os.Stat(filepath.Join(profileDir, "roboticus.toml")); cfgErr != nil {
+			return nil, fmt.Errorf("refusing to overwrite %s: it has no roboticus.toml, so it is not a profile. Remove it by hand if you want this name", profileDir)
 		}
 		if err := os.RemoveAll(profileDir); err != nil {
 			return nil, fmt.Errorf("remove existing profile: %w", err)
@@ -89,7 +89,7 @@ func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, e
 		}
 	}
 
-	configPath := filepath.Join(profileDir, "kopos.toml")
+	configPath := filepath.Join(profileDir, "roboticus.toml")
 	if err := writeProfileConfig(configPath, profileDir, workspaceDir, skillsDir, pluginsDir, manifest, opts.SourceDir); err != nil {
 		return nil, err
 	}
@@ -211,7 +211,7 @@ func installThemes(ctx context.Context, store *db.Store, themesSrc string) (int,
 	return count, nil
 }
 
-// writeProfileConfig builds the profile's kopos.toml: the default config with
+// writeProfileConfig builds the profile's roboticus.toml: the default config with
 // isolated paths + the app identity, deep-merged with the app's config-overrides.
 func writeProfileConfig(configPath, profileDir, workspaceDir, skillsDir, pluginsDir string, manifest *Manifest, sourceDir string) error {
 	base := core.DefaultConfig()
@@ -221,7 +221,7 @@ func writeProfileConfig(configPath, profileDir, workspaceDir, skillsDir, plugins
 	if manifest.Profile.AgentID != "" {
 		base.Agent.ID = manifest.Profile.AgentID
 	}
-	base.Database.Path = filepath.Join(profileDir, "kopos.db")
+	base.Database.Path = filepath.Join(profileDir, "roboticus.db")
 	base.Agent.Workspace = workspaceDir
 	base.Skills.Directory = skillsDir
 	base.Plugins.Dir = pluginsDir
@@ -447,7 +447,7 @@ func checkMinVersion(m *Manifest, running string) error {
 		return nil
 	}
 	if version.Compare(running, minVal) < 0 {
-		return fmt.Errorf("app %q requires kopos %s or newer, but this is kopos %s: upgrade kopos first",
+		return fmt.Errorf("app %q requires roboticus %s or newer, but this is roboticus %s: upgrade roboticus first",
 			m.Package.Name, version.Normalize(minVal), version.Normalize(running))
 	}
 	return nil

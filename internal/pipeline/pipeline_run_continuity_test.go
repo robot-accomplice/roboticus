@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/directturn"
-	"kopos/internal/testutil"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/directturn"
+	"roboticus/internal/testutil"
 )
 
 func TestPipeline_WebEvidenceRequiredBlocksAfterRepeatedNoToolAnswer(t *testing.T) {
@@ -204,7 +204,7 @@ func TestLoadSessionRestoresRecentInspectionRootFromDurableToolEvidence(t *testi
 	if err != nil {
 		t.Fatalf("repo root: %v", err)
 	}
-	workspace := filepath.Join(repoRoot, ".kopos-test-workspace")
+	workspace := filepath.Join(repoRoot, ".roboticus-test-workspace")
 	docsRoot := filepath.Join(repoRoot, "docs")
 	store := testutil.TempStore(t)
 	pipe := New(PipelineDeps{

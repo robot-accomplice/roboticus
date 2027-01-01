@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"kopos/internal/pkgfetch"
+	"roboticus/internal/pkgfetch"
 )
 
 // InstallByNameOptions installs an app by name, resolving it against a source.

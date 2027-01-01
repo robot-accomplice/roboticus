@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // KOP-398. An assistant message that only carries tool calls has empty content. Under

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ATTACK 1 — GPU-binary provisioning integrity.
@@ -104,7 +104,7 @@ func TestAdversary_BundledGGUFPath_NoContainmentEscape(t *testing.T) {
 
 	hostile := []string{
 		"../../../etc/passwd",
-		"../../kopos.toml",
+		"../../roboticus.toml",
 		"..",
 		"../../../../../../tmp/evil.gguf",
 		"/etc/cron.d/evil",

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 func TestLoop_RequestToolsHook_HydratesSessionSelectedDefs(t *testing.T) {

@@ -5,10 +5,10 @@ import (
 	"errors"
 	"net/http"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/plugin"
-	"kopos/internal/pluginstate"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/plugin"
+	"roboticus/internal/pluginstate"
 )
 
 // InstallPlugin installs a plugin into the configured plugin directory and, when

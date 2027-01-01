@@ -10,7 +10,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // buildStreamChain assembles the provider/model fallback chain for a streaming

@@ -7,7 +7,7 @@ import (
 	netmail "net/mail"
 	"strings"
 
-	"kopos/internal/mail"
+	"roboticus/internal/mail"
 )
 
 // MailDrafter is the seam of the draft_email tool (KOP-293 gap 6).

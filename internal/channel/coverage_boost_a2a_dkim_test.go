@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/netguard"
+	"roboticus/internal/netguard"
 )
 
 // ---------------------------------------------------------------------------

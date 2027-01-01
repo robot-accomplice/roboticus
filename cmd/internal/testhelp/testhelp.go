@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 
 	"github.com/spf13/viper"
 )
@@ -24,7 +24,7 @@ import (
 // A scalar or string-list value is also recorded as a process config override, as the
 // CLI root records a flag or env value. cmdutil.LoadConfig reads the config file through
 // core, not through viper, so without this a test's database.path never reaches the
-// command and the command opens the real ~/.kopos database.
+// command and the command opens the real ~/.roboticus database.
 func SetViper(t testing.TB, key string, value any) {
 	t.Helper()
 	wasSet, old := viper.IsSet(key), viper.Get(key)
@@ -79,7 +79,7 @@ func overrideString(value any) (string, bool) {
 	}
 }
 
-// SetupForbiddenLoopbackTrap points the configured Kopos port at a trap
+// SetupForbiddenLoopbackTrap points the configured Roboticus port at a trap
 // listener. First-party command tests use it to prove commands do not call
 // internal HTTP routes.
 func SetupForbiddenLoopbackTrap(t *testing.T, handler http.Handler) func() {
@@ -96,7 +96,7 @@ func SetupForbiddenLoopbackTrap(t *testing.T, handler http.Handler) func() {
 // one in place; t.TempDir deletes the file, and LoadConfig then uses the built-in defaults.
 func UseConfigFile(t testing.TB, content string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatalf("write test config: %v", err)
 	}

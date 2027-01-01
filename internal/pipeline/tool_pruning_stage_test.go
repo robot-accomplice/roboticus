@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 // stubPruner is a deterministic ToolPruner for stage-integration tests.

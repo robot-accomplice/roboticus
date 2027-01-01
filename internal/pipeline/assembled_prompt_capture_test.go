@@ -13,9 +13,9 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/testutil"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/testutil"
 )
 
 // TestRequestMessagesJSON_PersistsTheCaptureByteForByte flushes a capture through

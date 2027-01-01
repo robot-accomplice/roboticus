@@ -61,7 +61,7 @@ func ApprovalPressToken(approvalID string) string {
 
 // approvalPressPrefix starts every button value this engine writes, so a press on some other
 // app's button in the same chat is never read as a decision.
-const approvalPressPrefix = "kopos-approval"
+const approvalPressPrefix = "roboticus-approval"
 
 // Button actions. They are also the Slack action_id values.
 const (

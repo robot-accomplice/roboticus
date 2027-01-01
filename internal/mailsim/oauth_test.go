@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"kopos/internal/mail"
+	"roboticus/internal/mail"
 )
 
 // scriptedSource hands out tokens in order. Invalidate moves to the next one, as a

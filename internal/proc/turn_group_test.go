@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/proc"
+	"roboticus/internal/proc"
 )
 
 // A turn runs several tools. Holding one process handle means the second tool to spawn evicts the

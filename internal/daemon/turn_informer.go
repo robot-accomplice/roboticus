@@ -8,9 +8,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent"
-	"kopos/internal/channel"
-	"kopos/internal/session"
+	"roboticus/internal/agent"
+	"roboticus/internal/channel"
+	"roboticus/internal/session"
 )
 
 // turnInformer delivers a mid-run message to the session's origin channel. It enqueues on the

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestEnsureEmbeddingModel_BundledDoesNotHitConfigLookup pins the prod 2026-06-26 fix: when the

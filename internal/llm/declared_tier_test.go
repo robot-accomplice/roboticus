@@ -3,7 +3,7 @@ package llm
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // A DECLARED tier beats the name guess.

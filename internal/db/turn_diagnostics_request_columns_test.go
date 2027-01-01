@@ -10,7 +10,7 @@ import (
 //
 // This is a prod-safety test, not a schema formality. ensureOptionalColumns treats a failed ALTER as a
 // hard error that aborts Open, so a column type SQLite refuses to add to a populated table would stop
-// the daemon from starting against ~/.kopos rather than degrade quietly. Two of these are
+// the daemon from starting against ~/.roboticus rather than degrade quietly. Two of these are
 // "INTEGER NOT NULL DEFAULT 0" -- legal in ALTER TABLE ADD COLUMN only BECAUSE they carry a default,
 // which is exactly the kind of assumption that should be executed rather than reasoned about.
 func TestEnsureOptionalColumns_AddsRequestSizingColumnsToALegacyTable(t *testing.T) {

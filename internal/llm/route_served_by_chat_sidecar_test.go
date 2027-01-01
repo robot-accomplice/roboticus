@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // RouteServedByChatSidecar is the config-level twin of Service.RouteServedByLocalChatHost, for

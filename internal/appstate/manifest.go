@@ -1,4 +1,4 @@
-// Package appstate installs kopos "app" packages (from the kopos-apps
+// Package appstate installs roboticus "app" packages (from the kopos-apps
 // collection) by materializing each into an isolated profile: its own config,
 // database, workspace/persona, skills, and subagents. An app is a complete agent
 // configuration package; installing one is creating a switchable profile, not an
@@ -14,7 +14,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"kopos/internal/configstate"
+	"roboticus/internal/configstate"
 )
 
 // Manifest is the parsed manifest.toml of an app package.

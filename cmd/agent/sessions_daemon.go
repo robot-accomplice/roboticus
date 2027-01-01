@@ -11,7 +11,7 @@ import (
 
 	"github.com/spf13/viper"
 
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 )
 
 // defaultDaemonBaseURL is the loopback gateway the daemon serves on when --url
@@ -48,7 +48,7 @@ func resolveSessions(ctx context.Context, limit int) (map[string]any, error) {
 }
 
 // errDaemonRefused means the daemon answered HTTP 401 or 403: it runs and refused this key.
-var errDaemonRefused = errors.New("daemon refused the request (set --api-key or KOPOS_API_KEY to server.api_key)")
+var errDaemonRefused = errors.New("daemon refused the request (set --api-key or ROBOTICUS_API_KEY to server.api_key)")
 
 func fetchSessionsFromDaemon(ctx context.Context, base string, limit int, apiKey string) (map[string]any, error) {
 	url := fmt.Sprintf("%s/api/sessions?limit=%d", strings.TrimRight(base, "/"), limit)

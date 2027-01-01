@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 func (mr *Retriever) retrieveKnowledgeFactEvidence(ctx context.Context, query string, mode RetrievalMode, budgetTokens int) []Evidence {

@@ -21,8 +21,8 @@ package pipeline
 import (
 	"strings"
 
-	"kopos/internal/pipeline/posturn"
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/pipeline/posturn"
+	"roboticus/internal/pipeline/turntext"
 )
 
 // buildExecutiveContext derives the turn's subgoals and evidence items from session state.

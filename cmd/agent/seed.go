@@ -9,8 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	memorycore "kopos/internal/agent/memory"
+	"roboticus/cmd/internal/cmdutil"
+	memorycore "roboticus/internal/agent/memory"
 )
 
 var seedCmd = &cobra.Command{

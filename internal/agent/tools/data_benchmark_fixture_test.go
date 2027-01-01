@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 func TestQueryTableTool_ReadsSeededBenchmarkTablesForDefaultAgent(t *testing.T) {

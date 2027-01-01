@@ -1,8 +1,8 @@
 package daemon
 
 import (
-	"kopos/internal/mechanic"
-	"kopos/internal/pipeline/guards"
+	"roboticus/internal/mechanic"
+	"roboticus/internal/pipeline/guards"
 )
 
 // autonomicMechanicDeps builds the mechanic deps for the heartbeat pass from what the daemon holds.

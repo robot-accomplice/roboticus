@@ -8,9 +8,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/pipeline"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline"
 )
 
 type webhookBatchParser interface {

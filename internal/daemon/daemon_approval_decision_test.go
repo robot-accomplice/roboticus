@@ -1,7 +1,7 @@
 package daemon
 
 import (
-	"kopos/internal/db"
+	"roboticus/internal/db"
 	"strings"
 	"testing"
 )

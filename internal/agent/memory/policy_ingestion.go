@@ -34,7 +34,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // PolicyIngestionInput carries the explicit fields an ingestion caller must

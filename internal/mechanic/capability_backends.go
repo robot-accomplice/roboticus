@@ -27,13 +27,13 @@ import (
 	"path/filepath"
 	"strings"
 
-	"kopos/internal/browser"
-	"kopos/internal/browserruntime"
-	"kopos/internal/core"
-	"kopos/internal/mailruntime"
-	"kopos/internal/proc"
-	"kopos/internal/proc/procinspect"
-	"kopos/internal/voice"
+	"roboticus/internal/browser"
+	"roboticus/internal/browserruntime"
+	"roboticus/internal/core"
+	"roboticus/internal/mailruntime"
+	"roboticus/internal/proc"
+	"roboticus/internal/proc/procinspect"
+	"roboticus/internal/voice"
 )
 
 // checkLocalSpeechBackends reports a configured LOCAL speech backend that cannot run on this box.
@@ -68,7 +68,7 @@ func (d capabilityDomain) checkLocalSpeechBackends(ctx context.Context, report *
 		report.Proposed = append(report.Proposed, Action{
 			Summary: fmt.Sprintf("voice is enabled with the cloud backend %q for %s, which cannot authenticate: %s",
 				p.Backend, p.Role, p.Detail),
-			Remediation: fmt.Sprintf("store the key with `kopos keystore set openai_api_key`, or set %s to a local backend.", p.ConfigKey),
+			Remediation: fmt.Sprintf("store the key with `roboticus keystore set openai_api_key`, or set %s to a local backend.", p.ConfigKey),
 		})
 	}
 }
@@ -83,7 +83,7 @@ func (d capabilityDomain) checkLocalSpeechBackends(ctx context.Context, report *
 // voice.BackendProblem.Detail, so it is not restated here.
 func speechBackendRemediation(p voice.BackendProblem) string {
 	if p.Backend == voice.BackendBundledWhisper {
-		return fmt.Sprintf("this sidecar is provisioned and supervised by the kopos daemon, not installed by hand: "+
+		return fmt.Sprintf("this sidecar is provisioned and supervised by the roboticus daemon, not installed by hand: "+
 			"start the daemon and let it finish provisioning and bind its endpoint, or set %s = false and configure a "+
 			"speech-to-text backend this box can run.", p.ConfigKey)
 	}
@@ -138,7 +138,7 @@ func (d capabilityDomain) checkMailCredentials(report *DomainReport, a *Capabili
 	}
 	report.Proposed = append(report.Proposed, Action{
 		Summary: fmt.Sprintf("the email channel is enabled but %s is not in the keystore (%q): the mailbox cannot authenticate", key, secret),
-		Remediation: fmt.Sprintf("store it with `kopos keys set %s`. Until then the channel is registered and looks active, "+
+		Remediation: fmt.Sprintf("store it with `roboticus keys set %s`. Until then the channel is registered and looks active, "+
 			"and every send or poll fails at the moment it is attempted.", secret),
 	})
 }

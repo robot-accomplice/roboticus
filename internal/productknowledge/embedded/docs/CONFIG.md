@@ -1,4 +1,4 @@
-# Kopos Configuration Reference
+# Roboticus Configuration Reference
 
 GENERATED from the Go config structs in `internal/core` by `cmd/gen-config-doc` (`just gen-config-doc`). Do not edit by hand (edit the field doc-comments and regenerate). Enumeration is structural: every `core.Config` field appears here, including the element types of map, slice, and pointer-of-struct fields. (Once this doc is cut over to generated output, a byte-diff drift test fails the build on any un-regenerated change.)
 
@@ -10,8 +10,8 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `name` | string | `"kopos"` | n/a | Agent display name. Required (validateAgent). | `config_types.go:136` |
-| `id` | string | `"kopos-default"` | n/a | Agent identity id. Required (validateAgent). | `config_types.go:138` |
+| `name` | string | `"roboticus"` | n/a | Agent display name. Required (validateAgent). | `config_types.go:136` |
+| `id` | string | `"roboticus-default"` | n/a | Agent identity id. Required (validateAgent). | `config_types.go:138` |
 | `workspace` | string | `"<dataDir>/workspace"` | n/a | Agent workspace root (tilde-expanded on load). | `config_types.go:140` |
 | `autonomy_max_react_turns` | int | `0` | n/a | Max ReAct turns per autonomous run. 0 = auto (DefaultMaxReactTurns). This is the operator's real lever on run length: a ceiling below ~30 ends a complex web workflow mid-flow. | `config_types.go:144` |
 | `max_read_only_exploration` | int | `0` | n/a | Caps consecutive read-only exploration calls on direct execution turns before the loop stops gathering and tells the model to act or answer. 0 = auto (DefaultMaxReadOnlyExploration); negative disables the streak guard. | `config_types.go:149` |
@@ -38,7 +38,7 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 | `port` | int | `18789` | n/a | HTTP listen port. | `config_types.go:214` |
 | `bind` | string | `"localhost"` | n/a | Bind address. | `config_types.go:216` |
 | `log_dir` | string | `"<dataDir>/logs"` | n/a | Log directory (tilde-expanded). | `config_types.go:218` |
-| `api_key` | string | `unset` | n/a | HTTP API bearer key. When set, every /api request must present it in x-api-key or Authorization: Bearer; loopback alone is not enough. The dashboard page is served to loopback only and carries a single-use /ws ticket, so the operator keeps the dashboard without the key. CLI clients send it from --api-key or KOPOS_API_KEY. A local process can still load the dashboard and take its ticket: the key protects against non-loopback callers. Unset, the API admits loopback callers only. | `config_types.go:225` |
+| `api_key` | string | `unset` | n/a | HTTP API bearer key. When set, every /api request must present it in x-api-key or Authorization: Bearer; loopback alone is not enough. The dashboard page is served to loopback only and carries a single-use /ws ticket, so the operator keeps the dashboard without the key. CLI clients send it from --api-key or ROBOTICUS_API_KEY. A local process can still load the dashboard and take its ticket: the key protects against non-loopback callers. Unset, the API admits loopback callers only. | `config_types.go:225` |
 | `log_max_days` | int | `7` | n/a | Log-file retention. | `config_types.go:227` |
 | `trusted_proxy_cidrs` | []string | `[]` | n/a | Proxies trusted for client-IP extraction. | `config_types.go:229` |
 
@@ -46,7 +46,7 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `path` | string | `"<dataDir>/kopos.db"` | n/a | SQLite DB path (tilde-expanded); also derives `InstanceDir`. | `config_types.go:235` |
+| `path` | string | `"<dataDir>/roboticus.db"` | n/a | SQLite DB path (tilde-expanded); also derives `InstanceDir`. | `config_types.go:235` |
 
 ## `[models]`: ModelsConfig (`config_models.go:9`)
 
@@ -98,7 +98,7 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 | `local_chat_host.reasoning_budget` | int | `0` | n/a | Overrides the llama.cpp --reasoning-budget (the max thinking tokens a "thinking" model may emit before it is forced to conclude). 0 or unset = AUTO: a conservative anti-runaway default derived from the ctx window, so a hybrid thinking model (Qwen3, GLM) cannot spend the WHOLE context window on reasoning_content and hit finish_reason=length with an EMPTY answer (the observed ~62s empty pass). -1 = UNLIMITED (restore the pre-cap behavior). N>0 pins the thinking-token cap. Paired with llama-server's --reasoning-budget-message so hitting the cap forces a graceful final answer instead of a hard cut. No effect on non-thinking models (they emit no reasoning to bound). Tuned per-model from soak evidence. | `config_models.go:166` |
 | `local_chat_host.repeat_penalty` | float64 | `0` | n/a | Overrides the llama.cpp --repeat-penalty (token repetition penalty). 0 or unset = AUTO: a mild anti-repetition default (defaultRepeatPenalty) so a weak local model cannot degenerate into repeating the same phrases — the token-level half of the group "quiet confidence storm" loop-cure (the other half is recall-hygiene: not storing/recalling greetings). 1.0 disables it; >1.0 strengthens it. Applies to the bundled chat sidecar's default sampling (honored by its completions endpoint when a request does not override it). Tuned per-model from soak evidence. | `config_models.go:174` |
 | `local_chat_host.enable_constrained_caller` | *bool | `unset` | n/a | Controls the LittleLamb constrained-call router: when a turn's native tool-calling emits no tool call (native + text-fallback both empty), the framework grammar-forces a single on-surface tool call via this sidecar's /completion endpoint, deterministically, instead of leaving tool-calling to each model's whim. It is the DEFAULT-ON deterministic tool-caller (nil = on) rather than an opt-in backstop; set it false to opt out. It only activates when Enable=true (it routes through THIS bundled sidecar's grammar endpoint) and is fail-open — it never replaces a valid tool call and never blocks a turn on its own error. Tri-state *bool (nil=default-on) matches the FlashAttn convention above. | `config_models.go:185` |
-| `local_chat_host.extra_args` | []string | `[]` | n/a | Appends additional raw CLI arguments to the bundled llama-server invocation after Kopos's derived flags (for example ["-ot", ".ffn_.*_exps.=CPU"] or ["--n-cpu-moe", "12"] for MoE expert CPU offload on a VRAM-limited discrete GPU, or ["--cache-type-k", "q8_0"]). Because llama-server parses flags left-to-right, later flags can also override any auto-derived default without rebuilding Kopos. | `config_models.go:191` |
+| `local_chat_host.extra_args` | []string | `[]` | n/a | Appends additional raw CLI arguments to the bundled llama-server invocation after Roboticus's derived flags (for example ["-ot", ".ffn_.*_exps.=CPU"] or ["--n-cpu-moe", "12"] for MoE expert CPU offload on a VRAM-limited discrete GPU, or ["--cache-type-k", "q8_0"]). Because llama-server parses flags left-to-right, later flags can also override any auto-derived default without rebuilding Roboticus. | `config_models.go:191` |
 | `controller.enable` | bool | `false` | n/a | Turns the auxiliary controller sidecar on when a GGUF is configured. Default: false. | `config_models.go:200` |
 | `controller.gguf.repo` | string | `unset` | n/a | HuggingFace repo id | `config_models.go:221` |
 | `controller.gguf.revision` | string | `unset` | n/a | immutable commit SHA (NOT a branch) | `config_models.go:222` |
@@ -131,7 +131,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `embedding_dimensions` | int | `0` | n/a | Embedding vector dimensions. | `config_models.go:354` |
 | `is_local` | bool | `false` | n/a | Marks a local provider (timeout/routing implications). | `config_models.go:356` |
 | `x402_enabled` | bool | `false` | n/a | Opts this provider into x402 micropayment-on-402. OFF by default: a standard keyed provider (e.g. DeepSeek) returns HTTP 402 to mean "account out of credits", NOT "pay me via x402/EIP-3009". Only set this for a provider that genuinely charges per call via x402, or a routine "out of credits" 402 is misread as a crypto payment request and an on-chain wallet payment is attempted. | `config_models.go:362` |
-| `unmetered_reason` | string | `unset` | n/a | Records WHY a non-local provider carries no per-token rate, for the case where per-token cost is not how the provider bills at all (a flat subscription capped by plan tier, for instance). It is the difference between a zero rate that is TRUE and a zero rate that is MISSING: without it, an unpriced paid provider is indistinguishable from a free local one, every call records cost 0.00, and the daily ceiling it should count against never fires. A provider whose spend genuinely cannot be measured must leave this EMPTY, so it is treated as unmeasurable and fails closed, rather than being waved through at zero. Per-token RATES THEMSELVES ARE NOT IN THIS STRUCT. They live in the pricing catalog (see core.LoadPricing and pricing.toml), because a rate on the provider block could not survive: a serialized kopos.toml writes cost_per_input_token = 0.0 for every provider, which shadowed the shipped rates so completely that live instances priced ALL inference at zero and the daily spend ceiling could never fire. Keeping those keys here as a settable-but-unread surface would be worse than removing them: an operator would set a price and be silently wrong. | `config_models.go:378` |
+| `unmetered_reason` | string | `unset` | n/a | Records WHY a non-local provider carries no per-token rate, for the case where per-token cost is not how the provider bills at all (a flat subscription capped by plan tier, for instance). It is the difference between a zero rate that is TRUE and a zero rate that is MISSING: without it, an unpriced paid provider is indistinguishable from a free local one, every call records cost 0.00, and the daily ceiling it should count against never fires. A provider whose spend genuinely cannot be measured must leave this EMPTY, so it is treated as unmeasurable and fails closed, rather than being waved through at zero. Per-token RATES THEMSELVES ARE NOT IN THIS STRUCT. They live in the pricing catalog (see core.LoadPricing and pricing.toml), because a rate on the provider block could not survive: a serialized roboticus.toml writes cost_per_input_token = 0.0 for every provider, which shadowed the shipped rates so completely that live instances priced ALL inference at zero and the daily spend ceiling could never fire. Keeping those keys here as a settable-but-unread surface would be worse than removing them: an operator would set a price and be silently wrong. | `config_models.go:378` |
 | `auth_header` | string | `unset` | n/a | Auth header name override. | `config_models.go:380` |
 | `extra_headers` | map[string]string | `[]` | n/a | Additional HTTP headers sent on every request to this provider. | `config_models.go:382` |
 | `tpm_limit` | uint64 | `0` | n/a | Tokens-per-minute limit. | `config_models.go:384` |
@@ -162,9 +162,9 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `relationship_budget` | float64 | `10` | n/a | Relationship budget %. (sum invariant) | `config_defaults_memory.go:68` |
 | `embedding_provider` | string | `unset` | n/a | Legacy embedder provider selection. (see `embedding_engine` resolution) | `config_defaults_memory.go:70` |
 | `embedding_model` | string | `unset` | n/a | Embedding model. | `config_defaults_memory.go:72` |
-| `embedding_engine` | string | `unset` | n/a | Selects the embedder backend. "bundled-llama.cpp" (the canonical runtime name; the bare token "bundled" is retired and accepted only as a legacy alias on read) runs the kopos-managed llama-server sidecar over the pinned nomic GGUF. Any other value selects a config-resolved provider. Empty is the standing default and resolves to the bundled sidecar; a turnkey provider is never auto-selected without an explicit memory.embedding_provider. | `config_defaults_memory.go:79` |
+| `embedding_engine` | string | `unset` | n/a | Selects the embedder backend. "bundled-llama.cpp" (the canonical runtime name; the bare token "bundled" is retired and accepted only as a legacy alias on read) runs the roboticus-managed llama-server sidecar over the pinned nomic GGUF. Any other value selects a config-resolved provider. Empty is the standing default and resolves to the bundled sidecar; a turnkey provider is never auto-selected without an explicit memory.embedding_provider. | `config_defaults_memory.go:79` |
 | `expected_embedder_runtime` | string | `unset` | n/a | Legacy Ollama runtime-version pin. It is DECOMMISSIONED as a default in v1.2.0: the bundled embedder sidecar owns its runtime and is pinned by GGUF content hash (see internal/llm embedder_gguf.go), which supersedes the version-string drift guard the pin provided for the old Ollama path. The field is retained (empty by default, disabling the check) so an operator running their OWN Ollama embedder can still opt into version pinning; the bundled default no longer needs it. | `config_defaults_memory.go:87` |
-| `embedder_extra_args` | []string | `[]` | n/a | Appends additional raw CLI arguments to the bundled embedder llama-server invocation after Kopos's derived flags (for example ["--n-gpu-layers", "0"] or ["--threads", "4"]). Empty by default. | `config_defaults_memory.go:91` |
+| `embedder_extra_args` | []string | `[]` | n/a | Appends additional raw CLI arguments to the bundled embedder llama-server invocation after Roboticus's derived flags (for example ["--n-gpu-layers", "0"] or ["--threads", "4"]). Empty by default. | `config_defaults_memory.go:91` |
 | `hybrid_weight_override` | float64 | `0` | n/a | 0 = adaptive (default); >0 = manual override | `config_defaults_memory.go:92` |
 | `decay_half_life_days` | float64 | `7` | n/a | Memory decay half-life. | `config_defaults_memory.go:94` |
 | `reranker_min_score` | float64 | `0.1` | n/a | discard evidence below this (default 0.1) | `config_defaults_memory.go:95` |
@@ -354,89 +354,89 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `daily_transfer_limit` | float64 | `2000` | n/a | Daily transfer limit. | `config_types.go:289` |
 | `daily_inference_budget` | float64 | `50` | n/a | Daily LLM inference spend cap in USD. 0 = unset, no ceiling. ENFORCED at llm.Service.checkInferenceBudget, on every completion, for every service in the process. On reaching it the run STOPS: the budget is a budget. There used to be an operator ask on attended runs, which blocked the inference call on an approval decision for up to approvals.timeout_seconds -- the whole turn budget, so the ask could cost more wall clock than the work it was rescuing. That wait is deleted. A spend total that cannot be read stops the turn too, rather than being read as zero spent. | `config_types.go:298` |
 
-## `[channels]`: ChannelsConfig (`config_channels.go:162`)
+## `[channels]`: ChannelsConfig (`config_channels.go:168`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `telegram.enabled` | bool | `false` | n/a | Turns the Telegram adapter on. | `config_channels.go:192` |
-| `telegram.token_ref` | string | `unset` | n/a | Names the keystore entry holding the bot token. Tokens are never read from the environment or stored in config. | `config_channels.go:195` |
-| `telegram.allowed_chat_ids` | []int64 | `[]` | n/a | Restricts which Telegram chat ids may reach the agent. Empty allows none. | `config_channels.go:197` |
-| `telegram.poll_timeout_seconds` | int | `0` | n/a | Long-poll timeout. | `config_channels.go:199` |
-| `telegram.webhook_secret` | string | `unset` | n/a | Shared secret Telegram must present on webhook calls. | `config_channels.go:201` |
-| `whatsapp.enabled` | bool | `false` | n/a | Turns the WhatsApp adapter on. | `config_channels.go:207` |
-| `whatsapp.token_ref` | string | `unset` | n/a | Names the keystore entry holding the Cloud API access token. Tokens are never read from the environment or stored in config. | `config_channels.go:210` |
-| `whatsapp.phone_number_id` | string | `unset` | n/a | WhatsApp Cloud API phone-number id messages are sent from. | `config_channels.go:212` |
-| `whatsapp.verify_token` | string | `unset` | n/a | Token Meta echoes during webhook verification. | `config_channels.go:214` |
-| `whatsapp.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:216` |
-| `whatsapp.app_secret` | string | `unset` | n/a | Meta app secret used to verify the webhook signature. Without it, webhooks are rejected unless allow_unsigned_webhooks is explicitly set. | `config_channels.go:219` |
-| `whatsapp.allow_unsigned_webhooks` | bool | `false` | n/a | Explicit INSECURE dev opt-out: accept webhooks when no app_secret is set. Default false — validation fails closed. | `config_channels.go:222` |
-| `discord.enabled` | bool | `false` | n/a | Turns the Discord adapter on. | `config_channels.go:228` |
-| `discord.token_ref` | string | `unset` | n/a | Names the keystore entry holding the bot token. Tokens are never read from the environment or stored in config. | `config_channels.go:231` |
-| `discord.allowed_guild_ids` | []string | `[]` | n/a | Restricts which guilds may reach the agent. Empty allows none. | `config_channels.go:233` |
+| `telegram.enabled` | bool | `false` | n/a | Turns the Telegram adapter on. | `config_channels.go:198` |
+| `telegram.token_ref` | string | `unset` | n/a | Names the keystore entry holding the bot token. Tokens are never read from the environment or stored in config. | `config_channels.go:201` |
+| `telegram.allowed_chat_ids` | []int64 | `[]` | n/a | Restricts which Telegram chat ids may reach the agent. Empty allows none. | `config_channels.go:203` |
+| `telegram.poll_timeout_seconds` | int | `0` | n/a | Long-poll timeout. | `config_channels.go:205` |
+| `telegram.webhook_secret` | string | `unset` | n/a | Shared secret Telegram must present on webhook calls. | `config_channels.go:207` |
+| `whatsapp.enabled` | bool | `false` | n/a | Turns the WhatsApp adapter on. | `config_channels.go:213` |
+| `whatsapp.token_ref` | string | `unset` | n/a | Names the keystore entry holding the Cloud API access token. Tokens are never read from the environment or stored in config. | `config_channels.go:216` |
+| `whatsapp.phone_number_id` | string | `unset` | n/a | WhatsApp Cloud API phone-number id messages are sent from. | `config_channels.go:218` |
+| `whatsapp.verify_token` | string | `unset` | n/a | Token Meta echoes during webhook verification. | `config_channels.go:220` |
+| `whatsapp.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:222` |
+| `whatsapp.app_secret` | string | `unset` | n/a | Meta app secret used to verify the webhook signature. Without it, webhooks are rejected unless allow_unsigned_webhooks is explicitly set. | `config_channels.go:225` |
+| `whatsapp.allow_unsigned_webhooks` | bool | `false` | n/a | Explicit INSECURE dev opt-out: accept webhooks when no app_secret is set. Default false — validation fails closed. | `config_channels.go:228` |
+| `discord.enabled` | bool | `false` | n/a | Turns the Discord adapter on. | `config_channels.go:234` |
+| `discord.token_ref` | string | `unset` | n/a | Names the keystore entry holding the bot token. Tokens are never read from the environment or stored in config. | `config_channels.go:237` |
+| `discord.allowed_guild_ids` | []string | `[]` | n/a | Restricts which guilds may reach the agent. Empty allows none. | `config_channels.go:239` |
 | `slack.enabled` | bool | `false` | n/a | Turns the Slack adapter on. | `config_channels_slack.go:23` |
 | `slack.mode` | string | `unset` | n/a | "user" (the EA's own Slack user account, not the operator's) or "bot" (the app's bot user). It has no default: an enabled Slack channel without a mode fails validation, and the daemon never falls back from one mode's token to the other's. The mode also sets the tools: slack_search_messages is registered in user mode only, because Slack refuses search with a bot token. Both modes register the write tools; slack_post_message and slack_add_reaction run only after a person approves each call. | `config_channels_slack.go:30` |
 | `slack.allowed_channel_ids` | []string | `[]` | n/a | Restricts which Slack conversation ids (C…, G…, D…) may reach the agent. A message passes when its conversation is listed here OR its sender is in allowed_user_ids. Both lists empty allows none. | `config_channels_slack.go:34` |
 | `slack.allowed_user_ids` | []string | `[]` | n/a | Restricts which Slack user ids (U…, W…) may reach the agent from any conversation the EA is in, including direct messages. | `config_channels_slack.go:37` |
-| `signal.enabled` | bool | `false` | n/a | Turns the Signal adapter on. | `config_channels.go:239` |
-| `signal.phone_number` | string | `unset` | n/a | Registered Signal number the agent sends from. | `config_channels.go:241` |
-| `signal.daemon_url` | string | `unset` | n/a | Signal-cli daemon endpoint the adapter talks to. | `config_channels.go:243` |
-| `signal.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:245` |
-| `calendar.enabled` | bool | `false` | n/a | Turns the calendar adapter on. | `config_channels.go:465` |
-| `calendar.caldav_url` | string | `unset` | n/a | Calendar collection URL the client reads and writes. It is one endpoint for both directions, unlike the separate IMAP and SMTP hosts of email. | `config_channels.go:468` |
-| `calendar.username` | string | `unset` | n/a | Delegate account name used for CalDAV auth. The password is never stored here: it comes from the keystore. | `config_channels.go:471` |
-| `calendar.credential_ref` | string | `unset` | n/a | Names the keystore entry holding the account password. Passwords are never read from the environment or stored in config. | `config_channels.go:474` |
-| `calendar.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:476` |
-| `calendar.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:478` |
-| `calendar.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token (with use_oauth2). The refresh token comes from the keystore (calendar_oauth2_refresh_token). Empty disables refresh: the token from oauth2_token_env is used until it expires. | `config_channels.go:482` |
-| `calendar.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for (with oauth2_token_url). A client secret, when the provider needs one, comes from the keystore (calendar_oauth2_client_secret). | `config_channels.go:486` |
-| `calendar.time_zone` | string | `unset` | n/a | IANA time zone the principal's hours are read in (e.g. Asia/Dubai). Empty leaves the runtime to fall back to the host zone. | `config_channels.go:489` |
-| `calendar.working_hours` | string | `unset` | n/a | Free-time search window, for example "Mon-Fri 09:00-17:00". Empty means no working hours, so the search finds no free time. | `config_channels.go:492` |
-| `calendar.proposed_slot_count` | int | `0` | n/a | Most free slots one search returns (EA-R14). 0 means the search returns no slots: the cap is a required setting with no shipped value. | `config_channels.go:495` |
-| `calendar.poll_interval_seconds` | int | `0` | n/a | How often the calendar is polled. 0 = auto. | `config_channels.go:497` |
-| `email.enabled` | bool | `false` | n/a | Turns the email adapter on. | `config_channels.go:251` |
-| `email.imap_host` | string | `unset` | n/a | IMAP server hostname used to receive mail. | `config_channels.go:253` |
-| `email.imap_port` | int | `0` | n/a | IMAP server port. | `config_channels.go:255` |
-| `email.imap_security` | string | `unset` | n/a | Selects the receive-path transport security: auto, tls, or plain. Auto uses implicit TLS for conventional remote ports and plain sockets for local bridge-style endpoints (e.g. Proton Bridge on 127.0.0.1). | `config_channels.go:259` |
-| `email.pop3_host` | string | `unset` | n/a | POP3 server hostname, an alternative to IMAP for receiving mail. | `config_channels.go:261` |
-| `email.pop3_port` | int | `0` | n/a | POP3 server port (with pop3_host). | `config_channels.go:263` |
-| `email.pop3_security` | string | `unset` | n/a | Selects the POP3 transport security: auto, tls, or plain (with pop3_host). | `config_channels.go:265` |
-| `email.smtp_host` | string | `unset` | n/a | SMTP server hostname used to send mail. | `config_channels.go:267` |
-| `email.smtp_port` | int | `0` | n/a | SMTP server port. 0 = auto (mail.DefaultSMTPPort, 587). | `config_channels.go:269` |
-| `email.smtp_security` | string | `unset` | n/a | Selects the send-path transport security (auto, tls, plain, starttls). Local bridges (e.g. Proton Bridge on 127.0.0.1) use starttls. | `config_channels.go:272` |
-| `email.username` | string | `unset` | n/a | Mailbox account name used for IMAP/POP3/SMTP auth. The password is never stored here: it comes from the keystore. | `config_channels.go:275` |
-| `email.from_address` | string | `unset` | n/a | Envelope/from address outgoing mail is sent as. | `config_channels.go:277` |
-| `email.allowed_senders` | []string | `[]` | n/a | Restricts which sender addresses may reach the agent. Empty allows none. | `config_channels.go:279` |
-| `email.authserv_id` | string | `unset` | n/a | Authserv-id of the receiving mail provider: the name that provider writes at the start of the Authentication-Results header it adds to every message (for example "mx.example.com"). Only the topmost Authentication-Results header carrying this id is read; every other one is ignored. There is no default. When it is empty NO inbound sender is authenticated, so inbound mail is always capped at Peer authority. A sender is authenticated only when the provider reports DMARC pass with alignment AND a local DKIM signature also passes, so dkim.enabled must be on as well. | `config_channels.go:287` |
-| `email.poll_interval_seconds` | int | `0` | n/a | How often the mailbox is polled when IMAP IDLE is off. 0 = auto (mail.DefaultPollIntervalSec, 30). | `config_channels.go:290` |
-| `email.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:292` |
-| `email.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:294` |
-| `email.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token (with use_oauth2), e.g. https://oauth2.googleapis.com/token or https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token. The refresh token comes from the keystore (email_oauth2_refresh_token). Empty disables refresh. | `config_channels.go:299` |
-| `email.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for (with oauth2_token_url). A client secret, when the provider needs one, comes from the keystore (email_oauth2_client_secret). | `config_channels.go:303` |
-| `email.accounts.<name>.imap_host` | string | `unset` | n/a | IMAP server hostname of this account. | `config_channels.go:318` |
-| `email.accounts.<name>.imap_port` | int | `0` | n/a | IMAP server port. | `config_channels.go:320` |
-| `email.accounts.<name>.imap_security` | string | `unset` | n/a | Auto, tls, plain or starttls. | `config_channels.go:322` |
-| `email.accounts.<name>.pop3_host` | string | `unset` | n/a | POP3 server hostname. | `config_channels.go:324` |
-| `email.accounts.<name>.pop3_port` | int | `0` | n/a | POP3 server port. | `config_channels.go:326` |
-| `email.accounts.<name>.pop3_security` | string | `unset` | n/a | Auto, tls, plain or starttls. | `config_channels.go:328` |
-| `email.accounts.<name>.smtp_host` | string | `unset` | n/a | SMTP server hostname of this account. | `config_channels.go:330` |
-| `email.accounts.<name>.smtp_port` | int | `0` | n/a | SMTP server port. 0 = auto (587). | `config_channels.go:332` |
-| `email.accounts.<name>.smtp_security` | string | `unset` | n/a | Auto, tls, plain or starttls. | `config_channels.go:334` |
-| `email.accounts.<name>.username` | string | `unset` | n/a | Mailbox account name used for auth. | `config_channels.go:336` |
-| `email.accounts.<name>.from_address` | string | `unset` | n/a | Address mail from this account is sent as. | `config_channels.go:338` |
-| `email.accounts.<name>.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:340` |
-| `email.accounts.<name>.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token. | `config_channels.go:342` |
-| `email.accounts.<name>.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token. | `config_channels.go:344` |
-| `email.accounts.<name>.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for. | `config_channels.go:346` |
-| `voice.enabled` | bool | `false` | n/a | Turns the legacy voice channel adapter on. Prefer the top-level [voice] section. | `config_channels.go:440` |
-| `voice.stt_backend` | string | `unset` | n/a | Selects the speech-to-text backend (legacy; superseded by [voice]). | `config_channels.go:442` |
-| `voice.tts_backend` | string | `unset` | n/a | Selects the text-to-speech backend (legacy; superseded by [voice]). | `config_channels.go:444` |
-| `voice.stt_model` | string | `unset` | n/a | Speech-to-text model name (legacy; superseded by [voice]). | `config_channels.go:446` |
-| `voice.tts_model` | string | `unset` | n/a | Text-to-speech model name (legacy; superseded by [voice]). | `config_channels.go:448` |
-| `voice.tts_voice` | string | `unset` | n/a | Text-to-speech voice name (legacy; superseded by [voice]). | `config_channels.go:450` |
-| `voice.tts_path` | string | `unset` | n/a | Local text-to-speech binary path (legacy; superseded by [voice]). | `config_channels.go:452` |
-| `voice.whisper_path` | string | `unset` | n/a | Whisper.cpp binary path (legacy; superseded by [voice]). | `config_channels.go:454` |
-| `voice.whisper_model_path` | string | `unset` | n/a | Whisper model file path (legacy; superseded by [voice]). | `config_channels.go:456` |
-| `startup_announcements` | []string | `[]` | n/a | Lists the channels on which to announce to the operator that the agent is online when the daemon starts. Empty disables startup announcements. | `config_channels.go:183` |
+| `signal.enabled` | bool | `false` | n/a | Turns the Signal adapter on. | `config_channels.go:245` |
+| `signal.phone_number` | string | `unset` | n/a | Registered Signal number the agent sends from. | `config_channels.go:247` |
+| `signal.daemon_url` | string | `unset` | n/a | Signal-cli daemon endpoint the adapter talks to. | `config_channels.go:249` |
+| `signal.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:251` |
+| `calendar.enabled` | bool | `false` | n/a | Turns the calendar adapter on. | `config_channels_slack.go:60` |
+| `calendar.caldav_url` | string | `unset` | n/a | Calendar collection URL the client reads and writes. It is one endpoint for both directions, unlike the separate IMAP and SMTP hosts of email. | `config_channels_slack.go:63` |
+| `calendar.username` | string | `unset` | n/a | Delegate account name used for CalDAV auth. The password is never stored here: it comes from the keystore. | `config_channels_slack.go:66` |
+| `calendar.credential_ref` | string | `unset` | n/a | Names the keystore entry holding the account password. Passwords are never read from the environment or stored in config. | `config_channels_slack.go:69` |
+| `calendar.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels_slack.go:71` |
+| `calendar.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels_slack.go:73` |
+| `calendar.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token (with use_oauth2). The refresh token comes from the keystore (calendar_oauth2_refresh_token). Empty disables refresh: the token from oauth2_token_env is used until it expires. | `config_channels_slack.go:77` |
+| `calendar.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for (with oauth2_token_url). A client secret, when the provider needs one, comes from the keystore (calendar_oauth2_client_secret). | `config_channels_slack.go:81` |
+| `calendar.time_zone` | string | `unset` | n/a | IANA time zone the principal's hours are read in (e.g. Asia/Dubai). Empty leaves the runtime to fall back to the host zone. | `config_channels_slack.go:84` |
+| `calendar.working_hours` | string | `unset` | n/a | Free-time search window, for example "Mon-Fri 09:00-17:00". Empty means no working hours, so the search finds no free time. | `config_channels_slack.go:87` |
+| `calendar.proposed_slot_count` | int | `0` | n/a | Most free slots one search returns (EA-R14). 0 means the search returns no slots: the cap is a required setting with no shipped value. | `config_channels_slack.go:90` |
+| `calendar.poll_interval_seconds` | int | `0` | n/a | How often the calendar is polled. 0 = auto. | `config_channels_slack.go:92` |
+| `email.enabled` | bool | `false` | n/a | Turns the email adapter on. | `config_channels.go:257` |
+| `email.imap_host` | string | `unset` | n/a | IMAP server hostname used to receive mail. | `config_channels.go:259` |
+| `email.imap_port` | int | `0` | n/a | IMAP server port. | `config_channels.go:261` |
+| `email.imap_security` | string | `unset` | n/a | Selects the receive-path transport security: auto, tls, or plain. Auto uses implicit TLS for conventional remote ports and plain sockets for local bridge-style endpoints (e.g. Proton Bridge on 127.0.0.1). | `config_channels.go:265` |
+| `email.pop3_host` | string | `unset` | n/a | POP3 server hostname, an alternative to IMAP for receiving mail. | `config_channels.go:267` |
+| `email.pop3_port` | int | `0` | n/a | POP3 server port (with pop3_host). | `config_channels.go:269` |
+| `email.pop3_security` | string | `unset` | n/a | Selects the POP3 transport security: auto, tls, or plain (with pop3_host). | `config_channels.go:271` |
+| `email.smtp_host` | string | `unset` | n/a | SMTP server hostname used to send mail. | `config_channels.go:273` |
+| `email.smtp_port` | int | `0` | n/a | SMTP server port. 0 = auto (mail.DefaultSMTPPort, 587). | `config_channels.go:275` |
+| `email.smtp_security` | string | `unset` | n/a | Selects the send-path transport security (auto, tls, plain, starttls). Local bridges (e.g. Proton Bridge on 127.0.0.1) use starttls. | `config_channels.go:278` |
+| `email.username` | string | `unset` | n/a | Mailbox account name used for IMAP/POP3/SMTP auth. The password is never stored here: it comes from the keystore. | `config_channels.go:281` |
+| `email.from_address` | string | `unset` | n/a | Envelope/from address outgoing mail is sent as. | `config_channels.go:283` |
+| `email.allowed_senders` | []string | `[]` | n/a | Restricts which sender addresses may reach the agent. Empty allows none. | `config_channels.go:285` |
+| `email.authserv_id` | string | `unset` | n/a | Authserv-id of the receiving mail provider: the name that provider writes at the start of the Authentication-Results header it adds to every message (for example "mx.example.com"). Only the topmost Authentication-Results header carrying this id is read; every other one is ignored. There is no default. When it is empty NO inbound sender is authenticated, so inbound mail is always capped at Peer authority. A sender is authenticated only when the provider reports DMARC pass with alignment AND a local DKIM signature also passes, so dkim.enabled must be on as well. | `config_channels.go:293` |
+| `email.poll_interval_seconds` | int | `0` | n/a | How often the mailbox is polled when IMAP IDLE is off. 0 = auto (mail.DefaultPollIntervalSec, 30). | `config_channels.go:296` |
+| `email.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:298` |
+| `email.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:300` |
+| `email.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token (with use_oauth2), e.g. https://oauth2.googleapis.com/token or https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token. The refresh token comes from the keystore (email_oauth2_refresh_token). Empty disables refresh. | `config_channels.go:305` |
+| `email.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for (with oauth2_token_url). A client secret, when the provider needs one, comes from the keystore (email_oauth2_client_secret). | `config_channels.go:309` |
+| `email.accounts.<name>.imap_host` | string | `unset` | n/a | IMAP server hostname of this account. | `config_channels.go:324` |
+| `email.accounts.<name>.imap_port` | int | `0` | n/a | IMAP server port. | `config_channels.go:326` |
+| `email.accounts.<name>.imap_security` | string | `unset` | n/a | Auto, tls, plain or starttls. | `config_channels.go:328` |
+| `email.accounts.<name>.pop3_host` | string | `unset` | n/a | POP3 server hostname. | `config_channels.go:330` |
+| `email.accounts.<name>.pop3_port` | int | `0` | n/a | POP3 server port. | `config_channels.go:332` |
+| `email.accounts.<name>.pop3_security` | string | `unset` | n/a | Auto, tls, plain or starttls. | `config_channels.go:334` |
+| `email.accounts.<name>.smtp_host` | string | `unset` | n/a | SMTP server hostname of this account. | `config_channels.go:336` |
+| `email.accounts.<name>.smtp_port` | int | `0` | n/a | SMTP server port. 0 = auto (587). | `config_channels.go:338` |
+| `email.accounts.<name>.smtp_security` | string | `unset` | n/a | Auto, tls, plain or starttls. | `config_channels.go:340` |
+| `email.accounts.<name>.username` | string | `unset` | n/a | Mailbox account name used for auth. | `config_channels.go:342` |
+| `email.accounts.<name>.from_address` | string | `unset` | n/a | Address mail from this account is sent as. | `config_channels.go:344` |
+| `email.accounts.<name>.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:346` |
+| `email.accounts.<name>.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token. | `config_channels.go:348` |
+| `email.accounts.<name>.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token. | `config_channels.go:350` |
+| `email.accounts.<name>.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for. | `config_channels.go:352` |
+| `voice.enabled` | bool | `false` | n/a | Turns the legacy voice channel adapter on. Prefer the top-level [voice] section. | `config_channels.go:446` |
+| `voice.stt_backend` | string | `unset` | n/a | Selects the speech-to-text backend (legacy; superseded by [voice]). | `config_channels.go:448` |
+| `voice.tts_backend` | string | `unset` | n/a | Selects the text-to-speech backend (legacy; superseded by [voice]). | `config_channels.go:450` |
+| `voice.stt_model` | string | `unset` | n/a | Speech-to-text model name (legacy; superseded by [voice]). | `config_channels.go:452` |
+| `voice.tts_model` | string | `unset` | n/a | Text-to-speech model name (legacy; superseded by [voice]). | `config_channels.go:454` |
+| `voice.tts_voice` | string | `unset` | n/a | Text-to-speech voice name (legacy; superseded by [voice]). | `config_channels.go:456` |
+| `voice.tts_path` | string | `unset` | n/a | Local text-to-speech binary path (legacy; superseded by [voice]). | `config_channels.go:458` |
+| `voice.whisper_path` | string | `unset` | n/a | Whisper.cpp binary path (legacy; superseded by [voice]). | `config_channels.go:460` |
+| `voice.whisper_model_path` | string | `unset` | n/a | Whisper model file path (legacy; superseded by [voice]). | `config_channels.go:462` |
+| `startup_announcements` | []string | `[]` | n/a | Lists the channels on which to announce to the operator that the agent is online when the daemon starts. Empty disables startup announcements. | `config_channels.go:189` |
 
 ## `[security]`: SecurityConfig (`config_types.go:358`)
 
@@ -615,7 +615,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `allowed_paths` | []string | `[]` | n/a | Extra writable roots under confinement. (with `enabled`) | `config_sandbox.go:21` |
 | `confine_bash` | bool | `true` | n/a | Confines every agent bash command to its workspace, allowed paths and allowed_paths above, with a private TMPDIR; bash refuses when confinement is unavailable. Independent of `enabled`: bash text is model-written, so it is confined unless the operator opts out. (default true) | `config_sandbox.go:26` |
 | `confine_scripts` | bool | `true` | n/a | Confines every plugin script: it may write only its plugin directory, a private TMPDIR, skills.workspace_dir and allowed_paths; a script refuses to run when confinement is unavailable. Independent of `enabled`: a plugin script is third-party code. (default true) | `config_sandbox.go:31` |
-| `env_passthrough` | []string | `[]` | n/a | Names environment variables a bash, script or MCP child keeps beyond the allowlist (PATH, HOME, USER, LANG, TERM, SHELL, TMPDIR), for example GITHUB_TOKEN. A KOPOS_ name never passes. Each passed name is logged; the value is not. (default empty) | `config_sandbox.go:35` |
+| `env_passthrough` | []string | `[]` | n/a | Names environment variables a bash, script or MCP child keeps beyond the allowlist (PATH, HOME, USER, LANG, TERM, SHELL, TMPDIR), for example GITHUB_TOKEN. A ROBOTICUS_ name never passes. Each passed name is logged; the value is not. (default empty) | `config_sandbox.go:35` |
 
 ## `[retention]`: RetentionConfig (`config_subsystems.go:376`)
 
@@ -803,37 +803,37 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `vision_model` | string | `unset` | n/a | Vision model. (with `vision`) | `config_subsystems.go:60` |
 | `auto_describe_images` | bool | `false` | n/a | Auto-describe images. (with `vision`) | `config_subsystems.go:62` |
 
-## `[voice]`: VoiceRuntimeConfig (`config_channels.go:360`)
+## `[voice]`: VoiceRuntimeConfig (`config_channels.go:366`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Enables runtime voice I/O. | `config_channels.go:362` |
-| `stt_backend` | string | `"openai"` | n/a | STT backend. | `config_channels.go:364` |
-| `tts_backend` | string | `"openai"` | n/a | TTS backend. | `config_channels.go:366` |
-| `stt_model` | string | `"whisper-large-v3"` | n/a | STT model. | `config_channels.go:368` |
-| `stt_locale` | string | `"en-US"` | n/a | BCP-47 recognizer locale (e.g. en-US, fr-FR) handed to the macOS on-device Speech helper's --locale flag. Only the macos_speech backend reads it; other backends ignore it. Empty means en-US. | `config_channels.go:370` |
-| `tts_model` | string | `"tts-1"` | n/a | TTS model. | `config_channels.go:372` |
-| `tts_voice` | string | `"alloy"` | n/a | TTS voice. | `config_channels.go:374` |
-| `tts_path` | string | `unset` | n/a | Local TTS binary path. | `config_channels.go:376` |
-| `api_base_url` | string | `"https://api.openai.com/v1"` | n/a | Voice API base URL. | `config_channels.go:378` |
-| `whisper_path` | string | `unset` | n/a | Whisper.cpp binary. | `config_channels.go:380` |
-| `whisper_model_path` | string | `unset` | n/a | Whisper model file. | `config_channels.go:382` |
-| `whisper_sidecar_enable` | bool | `false` | n/a | Turns on the kopos-managed whisper.cpp sidecar transcriber, provisioned from the pinned spec in the whisper_sidecar_* fields below. This is a separate seam from WhisperPath/WhisperModelPath, which point at an operator-supplied binary and model instead. When on, the sidecar IS the transcriber and takes precedence over stt_backend; the daemon provisions the pinned model, runs whisper-server on its own loopback port, and attests both that model name and the SHA256 it MEASURED off the provisioned file. The transcriber refuses to send audio to an endpoint that attests no artifact or a different one, so a listener that is not serving the pinned model receives nothing. | `config_channels.go:392` |
-| `whisper_sidecar_repo` | string | `unset` | n/a | HuggingFace repo id the pinned whisper sidecar model is fetched from, e.g. "ggerganov/whisper.cpp" (with whisper_sidecar_enable). | `config_channels.go:395` |
-| `whisper_sidecar_revision` | string | `unset` | n/a | Immutable HuggingFace commit SHA (not a branch name) the pinned whisper sidecar model is resolved at. Required unless whisper_sidecar_url is set instead. | `config_channels.go:399` |
-| `whisper_sidecar_file` | string | `unset` | n/a | File name within the repo for the pinned whisper sidecar model. | `config_channels.go:402` |
-| `whisper_sidecar_sha256` | string | `unset` | n/a | Lowercase hex SHA256 of the pinned whisper sidecar model file's content, verified before the sidecar is allowed to serve it. | `config_channels.go:405` |
-| `whisper_sidecar_url` | string | `unset` | n/a | Exact download URL for the pinned whisper sidecar model, overriding the HuggingFace-derived resolve URL; an alternative to whisper_sidecar_revision for sources addressed by a self-contained URL. The sha256 pin still governs tamper-evidence either way. | `config_channels.go:410` |
-| `whisper_sidecar_model_name` | string | `unset` | n/a | Exact model identifier the whisper sidecar names in every transcript it produces, for forensic traceability. | `config_channels.go:413` |
-| `whisper_sidecar_extra_args` | []string | `[]` | n/a | Appends additional raw CLI arguments to the bundled whisper-server invocation after Kopos's derived flags (for example ["--threads", "4"] or ["--language", "en"]). Empty by default. | `config_channels.go:417` |
-| `ffmpeg_path` | string | `unset` | n/a | Ffmpeg binary. | `config_channels.go:419` |
-| `stream_sentences` | bool | `false` | n/a | Enables sentence-by-sentence streaming TTS with 1-ahead prefetch. | `config_channels.go:421` |
-| `stream_min_chars` | int | `0` | n/a | Sets the minimum rune length per streamed TTS sentence chunk (0 = DefaultVoiceStreamMinChars). | `config_channels.go:423` |
-| `speech_style` | string | `unset` | n/a | Sets optional spoken cadence on voice/listen turns ("" = normal, "concise", "staccato"). | `config_channels.go:425` |
-| `input_device_id` | string | `unset` | n/a | Input device. | `config_channels.go:427` |
-| `output_device_id` | string | `unset` | n/a | Output device. | `config_channels.go:429` |
-| `sample_rate` | int | `16000` | n/a | Sample rate. | `config_channels.go:431` |
-| `min_confidence` | float64 | `0` | n/a | Min STT confidence. | `config_channels.go:433` |
+| `enabled` | bool | `false` | n/a | Enables runtime voice I/O. | `config_channels.go:368` |
+| `stt_backend` | string | `"openai"` | n/a | STT backend. | `config_channels.go:370` |
+| `tts_backend` | string | `"openai"` | n/a | TTS backend. | `config_channels.go:372` |
+| `stt_model` | string | `"whisper-large-v3"` | n/a | STT model. | `config_channels.go:374` |
+| `stt_locale` | string | `"en-US"` | n/a | BCP-47 recognizer locale (e.g. en-US, fr-FR) handed to the macOS on-device Speech helper's --locale flag. Only the macos_speech backend reads it; other backends ignore it. Empty means en-US. | `config_channels.go:376` |
+| `tts_model` | string | `"tts-1"` | n/a | TTS model. | `config_channels.go:378` |
+| `tts_voice` | string | `"alloy"` | n/a | TTS voice. | `config_channels.go:380` |
+| `tts_path` | string | `unset` | n/a | Local TTS binary path. | `config_channels.go:382` |
+| `api_base_url` | string | `"https://api.openai.com/v1"` | n/a | Voice API base URL. | `config_channels.go:384` |
+| `whisper_path` | string | `unset` | n/a | Whisper.cpp binary. | `config_channels.go:386` |
+| `whisper_model_path` | string | `unset` | n/a | Whisper model file. | `config_channels.go:388` |
+| `whisper_sidecar_enable` | bool | `false` | n/a | Turns on the roboticus-managed whisper.cpp sidecar transcriber, provisioned from the pinned spec in the whisper_sidecar_* fields below. This is a separate seam from WhisperPath/WhisperModelPath, which point at an operator-supplied binary and model instead. When on, the sidecar IS the transcriber and takes precedence over stt_backend; the daemon provisions the pinned model, runs whisper-server on its own loopback port, and attests both that model name and the SHA256 it MEASURED off the provisioned file. The transcriber refuses to send audio to an endpoint that attests no artifact or a different one, so a listener that is not serving the pinned model receives nothing. | `config_channels.go:398` |
+| `whisper_sidecar_repo` | string | `unset` | n/a | HuggingFace repo id the pinned whisper sidecar model is fetched from, e.g. "ggerganov/whisper.cpp" (with whisper_sidecar_enable). | `config_channels.go:401` |
+| `whisper_sidecar_revision` | string | `unset` | n/a | Immutable HuggingFace commit SHA (not a branch name) the pinned whisper sidecar model is resolved at. Required unless whisper_sidecar_url is set instead. | `config_channels.go:405` |
+| `whisper_sidecar_file` | string | `unset` | n/a | File name within the repo for the pinned whisper sidecar model. | `config_channels.go:408` |
+| `whisper_sidecar_sha256` | string | `unset` | n/a | Lowercase hex SHA256 of the pinned whisper sidecar model file's content, verified before the sidecar is allowed to serve it. | `config_channels.go:411` |
+| `whisper_sidecar_url` | string | `unset` | n/a | Exact download URL for the pinned whisper sidecar model, overriding the HuggingFace-derived resolve URL; an alternative to whisper_sidecar_revision for sources addressed by a self-contained URL. The sha256 pin still governs tamper-evidence either way. | `config_channels.go:416` |
+| `whisper_sidecar_model_name` | string | `unset` | n/a | Exact model identifier the whisper sidecar names in every transcript it produces, for forensic traceability. | `config_channels.go:419` |
+| `whisper_sidecar_extra_args` | []string | `[]` | n/a | Appends additional raw CLI arguments to the bundled whisper-server invocation after Roboticus's derived flags (for example ["--threads", "4"] or ["--language", "en"]). Empty by default. | `config_channels.go:423` |
+| `ffmpeg_path` | string | `unset` | n/a | Ffmpeg binary. | `config_channels.go:425` |
+| `stream_sentences` | bool | `false` | n/a | Enables sentence-by-sentence streaming TTS with 1-ahead prefetch. | `config_channels.go:427` |
+| `stream_min_chars` | int | `0` | n/a | Sets the minimum rune length per streamed TTS sentence chunk (0 = DefaultVoiceStreamMinChars). | `config_channels.go:429` |
+| `speech_style` | string | `unset` | n/a | Sets optional spoken cadence on voice/listen turns ("" = normal, "concise", "staccato"). | `config_channels.go:431` |
+| `input_device_id` | string | `unset` | n/a | Input device. | `config_channels.go:433` |
+| `output_device_id` | string | `unset` | n/a | Output device. | `config_channels.go:435` |
+| `sample_rate` | int | `16000` | n/a | Sample rate. | `config_channels.go:437` |
+| `min_confidence` | float64 | `0` | n/a | Min STT confidence. | `config_channels.go:439` |
 
 ## `[listen]`: ListenConfig (`config_channels.go:28`)
 
@@ -842,18 +842,20 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `enabled` | bool | `false` | n/a | Starts the listen session when the daemon boots. | `config_channels.go:30` |
 | `device_id` | string | `unset` | n/a | Selects the capture input device. Empty auto-selects the capture provider's own default input, which is the turnkey behavior. | `config_channels.go:33` |
 | `wake_phrase` | string | `unset` | n/a | Literal phrase that triggers a turn. Empty uses the shipped default (DefaultListenWakePhrase). | `config_channels.go:36` |
-| `sample_rate` | int | `0` | n/a | Capture sample rate in Hz. 0 uses DefaultListenSampleRate. | `config_channels.go:38` |
-| `channels` | int | `0` | n/a | Capture channel count. 0 uses DefaultListenChannels (mono). | `config_channels.go:40` |
-| `energy_floor` | int | `0` | n/a | VAD root-mean-square amplitude a frame must reach to be voiced. 0 uses DefaultListenEnergyFloor. | `config_channels.go:43` |
-| `min_zero_crossings` | int | `0` | n/a | VAD minimum sign changes a frame must contain to be voiced, rejecting high-energy non-speech. 0 uses DefaultListenMinZeroCrossings. | `config_channels.go:46` |
-| `hangover_frames` | int | `0` | n/a | How many silent frames are tolerated inside a speech run before the segment closes, so a brief pause does not split an utterance. 0 uses DefaultListenHangoverFrames. | `config_channels.go:50` |
-| `retry_backoff_seconds` | int | `0` | n/a | Idle wait between capture retries (0 = default). | `config_channels.go:52` |
-| `max_segment_seconds` | int | `0` | n/a | Caps one voiced run length (0 = default). | `config_channels.go:54` |
-| `handle_timeout_seconds` | int | `0` | n/a | Bounds one segment's transcribe-plus-dispatch so a hung transcriber or a stalled pipeline run cannot block the capture loop forever. 0 uses DefaultListenHandleTimeoutSeconds. | `config_channels.go:58` |
-| `stt_backend` | string | `unset` | n/a | Selects the local/cloud speech-to-text engine (empty = "local"). | `config_channels.go:60` |
-| `adaptive_turn_end` | bool | `false` | n/a | Extends VAD hangover on incomplete mid-clause pauses. | `config_channels.go:62` |
-| `mid_clause_hangover_multiplier` | float64 | `0` | n/a | Scales HangoverFrames when AdaptiveTurnEnd sees an incomplete clause. | `config_channels.go:64` |
-| `authority` | string | `unset` | n/a | Sets default microphone turn authority ("external", "peer", or "operator"). | `config_channels.go:66` |
+| `wake_aliases` | []string | `[]` | n/a | Lists extra literal spellings/phrases that also trigger the wake word (for example, ["dunkin"] for Whisper transcription drift on "Duncan"). | `config_channels.go:39` |
+| `always_respond` | bool | `false` | n/a | Disables the wake-phrase gate so any spoken utterance dispatches directly without saying the wake phrase first (free-conversation mode). | `config_channels.go:42` |
+| `sample_rate` | int | `0` | n/a | Capture sample rate in Hz. 0 uses DefaultListenSampleRate. | `config_channels.go:44` |
+| `channels` | int | `0` | n/a | Capture channel count. 0 uses DefaultListenChannels (mono). | `config_channels.go:46` |
+| `energy_floor` | int | `0` | n/a | VAD root-mean-square amplitude a frame must reach to be voiced. 0 uses DefaultListenEnergyFloor. | `config_channels.go:49` |
+| `min_zero_crossings` | int | `0` | n/a | VAD minimum sign changes a frame must contain to be voiced, rejecting high-energy non-speech. 0 uses DefaultListenMinZeroCrossings. | `config_channels.go:52` |
+| `hangover_frames` | int | `0` | n/a | How many silent frames are tolerated inside a speech run before the segment closes, so a brief pause does not split an utterance. 0 uses DefaultListenHangoverFrames. | `config_channels.go:56` |
+| `retry_backoff_seconds` | int | `0` | n/a | Idle wait between capture retries (0 = default). | `config_channels.go:58` |
+| `max_segment_seconds` | int | `0` | n/a | Caps one voiced run length (0 = default). | `config_channels.go:60` |
+| `handle_timeout_seconds` | int | `0` | n/a | Bounds one segment's transcribe-plus-dispatch so a hung transcriber or a stalled pipeline run cannot block the capture loop forever. 0 uses DefaultListenHandleTimeoutSeconds. | `config_channels.go:64` |
+| `stt_backend` | string | `unset` | n/a | Selects the local/cloud speech-to-text engine (empty = "local"). | `config_channels.go:66` |
+| `adaptive_turn_end` | bool | `false` | n/a | Extends VAD hangover on incomplete mid-clause pauses. | `config_channels.go:68` |
+| `mid_clause_hangover_multiplier` | float64 | `0` | n/a | Scales HangoverFrames when AdaptiveTurnEnd sees an incomplete clause. | `config_channels.go:70` |
+| `authority` | string | `unset` | n/a | Sets default microphone turn authority ("external", "peer", or "operator"). | `config_channels.go:72` |
 | `speaker.enabled` | bool | `false` | n/a | Turns on local voiceprint verification per wake-hit utterance. | `config_authority_validation.go:82` |
 | `speaker.unknown_authority` | string | `unset` | n/a | Sets the authority for unrecognized speakers: "drop" (ignore), "external" (default, chat-only with tools omitted), "peer", or "operator". | `config_authority_validation.go:85` |
 | `speaker.known_authority` | string | `unset` | n/a | Sets the default authority for matched/enrolled speakers: "operator" (default), "peer", or "external". Individual voiceprints may override this. | `config_authority_validation.go:88` |
@@ -874,8 +876,8 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `omni.token2wav_device` | string | `unset` | n/a | Selects the vocoder device (default "gpu:0"). | `config_authority_validation.go:161` |
 | `omni.extra_args` | []string | `[]` | n/a | Appends operator-supplied flags to llama-omni-server without code changes. | `config_authority_validation.go:163` |
 | `omni.request_timeout_seconds` | int | `0` | n/a | Bounds HTTP calls to llama-omni-server (0 = default 60). | `config_authority_validation.go:165` |
-| `no_reasoning` | *bool | `unset` | n/a | Disables hidden thinking on local hybrid-reasoning models for listen turns (default true). | `config_channels.go:72` |
-| `eye_theme` | string | `unset` | n/a | Selects the Eyes visual theme ("auto", "serious", "robotic", or "friendly"). | `config_channels.go:74` |
+| `no_reasoning` | *bool | `unset` | n/a | Disables hidden thinking on local hybrid-reasoning models for listen turns (default true). | `config_channels.go:78` |
+| `eye_theme` | string | `unset` | n/a | Selects the Eyes visual theme ("auto", "serious", "robotic", or "friendly"). | `config_channels.go:80` |
 
 ## `[camera]`: CameraConfig (`config_subsystems.go:68`)
 

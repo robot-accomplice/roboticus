@@ -7,17 +7,17 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/calendarruntime"
-	"kopos/internal/keystore"
-	"kopos/internal/mailruntime"
-	"kopos/internal/oauth"
-	"kopos/internal/testutil"
+	"roboticus/internal/calendarruntime"
+	"roboticus/internal/keystore"
+	"roboticus/internal/mailruntime"
+	"roboticus/internal/oauth"
+	"roboticus/internal/testutil"
 )
 
 func TestServiceOAuthLogin_GoogleCombinedStoresMailAndCalendarSecrets(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	t.Setenv("KOPOS_MASTER_KEY", "test-master-kop387")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "test-master-kop387")
 
 	preset, ok := lookupServiceOAuthPreset("google")
 	if !ok {
@@ -59,7 +59,7 @@ func TestServiceOAuthLogin_GoogleCombinedStoresMailAndCalendarSecrets(t *testing
 	}
 
 	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
-		Path:       filepath.Join(home, ".kopos", "keystore.enc"),
+		Path:       filepath.Join(home, ".roboticus", "keystore.enc"),
 		Passphrase: "test-master-kop387",
 	})
 	if err != nil {

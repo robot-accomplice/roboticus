@@ -11,11 +11,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/channels"
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/channelstate"
-	"kopos/internal/core"
-	"kopos/internal/keystore"
+	"roboticus/cmd/channels"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/channelstate"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
 )
 
 var setupPersonalityCheck bool
@@ -46,7 +46,7 @@ func runPersonalityWizard(in io.Reader, out, errOut io.Writer) error {
 	}
 
 	// Q1: Agent name.
-	agentName := scanPromptDefault(out, scanner, "  Agent name", "Kopos")
+	agentName := scanPromptDefault(out, scanner, "  Agent name", "Roboticus")
 
 	// Q2: Formality.
 	formality := scanPromptChoice(out, errOut, scanner, "  Communication style (formal/balanced/casual)", "balanced", []string{"formal", "balanced", "casual"})

@@ -49,7 +49,7 @@ func TestRunHygiene_ReconcileSchemaRegistryHealsDrift(t *testing.T) {
 	// 4. An AGENT-OWNED entry that must survive untouched (Bootstrap preserves it).
 	if _, err := store.ExecContext(ctx,
 		`INSERT INTO hippocampus (table_name, description, columns_json, created_by, agent_owned, access_level, row_count, updated_at)
-		 VALUES ('agent_notes', 'agent scratch table', '[]', 'kopos', 1, 'readwrite', 7, datetime('now'))`); err != nil {
+		 VALUES ('agent_notes', 'agent scratch table', '[]', 'roboticus', 1, 'readwrite', 7, datetime('now'))`); err != nil {
 		t.Fatalf("seed agent-owned entry: %v", err)
 	}
 
@@ -106,7 +106,7 @@ func TestRunHygiene_ReconcileSchemaRegistryHealsDrift(t *testing.T) {
 	// pruned. Use a real table for the survive-check instead: re-seed agent
 	// ownership onto a discovered table and confirm it is preserved.
 	if _, err := store.ExecContext(ctx,
-		`UPDATE hippocampus SET agent_owned = 1, created_by = 'kopos', description = 'claimed by agent'
+		`UPDATE hippocampus SET agent_owned = 1, created_by = 'roboticus', description = 'claimed by agent'
 		  WHERE table_name = 'sessions'`); err != nil {
 		t.Fatalf("claim sessions as agent-owned: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestRunHygiene_ReconcileSchemaRegistryHealsDrift(t *testing.T) {
 		`SELECT agent_owned, created_by, description FROM hippocampus WHERE table_name = 'sessions'`).Scan(&owned, &createdBy, &desc); err != nil {
 		t.Fatalf("query agent-claimed sessions: %v", err)
 	}
-	if owned != 1 || createdBy != "kopos" || desc != "claimed by agent" {
+	if owned != 1 || createdBy != "roboticus" || desc != "claimed by agent" {
 		t.Fatalf("agent-owned metadata not preserved: owned=%d createdBy=%q desc=%q", owned, createdBy, desc)
 	}
 }
@@ -278,7 +278,7 @@ func TestRunHygiene_RepairGarbageKnowledgeFacts(t *testing.T) {
 
 	if _, err := store.ExecContext(ctx,
 		`INSERT INTO knowledge_facts (id, subject, relation, object, confidence) VALUES
-		   ('kf-good', 'Kopos', 'depends_on', 'SQLite', 0.9),
+		   ('kf-good', 'Roboticus', 'depends_on', 'SQLite', 0.9),
 		   ('kf-pronoun', 'I''ll', 'uses', 'the ghola tool to retrieve the latest release notes from GitHub', 0.75),
 		   ('kf-fragment', 'To design a memory-bounded LRU', 'uses', 'two data structures', 0.75),
 		   ('kf-lower', 'two data structures', 'uses', 'a hashmap and a doubly linked list to track recency order', 0.75)`); err != nil {

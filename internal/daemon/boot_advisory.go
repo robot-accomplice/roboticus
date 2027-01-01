@@ -8,7 +8,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/keystore"
+	"roboticus/internal/keystore"
 )
 
 // bootAdvisoryQueue holds the structured re-emission of advisories raised while logging is suppressed.

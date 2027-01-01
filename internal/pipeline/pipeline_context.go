@@ -5,13 +5,13 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/pipeline/turnpolicy"
-	"kopos/internal/proc"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/pipeline/turnpolicy"
+	"roboticus/internal/proc"
 )
 
 // pipelineContext carries mutable state threaded through pipeline stages.

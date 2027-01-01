@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // The subsystem that DROVE an inference must be recoverable from recorded state,

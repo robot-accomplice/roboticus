@@ -128,7 +128,7 @@ func probeServedWindows(provider, baseURL string) map[string]int {
 		}
 	} else if len(windows) == 1 {
 		// Standalone llama-server reports meta.n_ctx in /v1/models under the full GGUF
-		// file path while kopos.toml often uses a short model alias (e.g. qwen3-30b-a3b).
+		// file path while roboticus.toml often uses a short model alias (e.g. qwen3-30b-a3b).
 		// Bind singleModelServerKey only when the sole /v1/models entry is a GGUF/file path
 		// so named multi-model servers never cross-match another model's window (#439).
 		for id, w := range windows {

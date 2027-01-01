@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/pipeline"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/testutil"
 )
 
 func TestWebSocketControl_MemoryReviewListApproveReject(t *testing.T) {

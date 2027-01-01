@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 // The episodic rerank blends cosine similarity between the query vector and each candidate's

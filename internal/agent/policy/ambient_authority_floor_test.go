@@ -3,8 +3,8 @@ package policy
 import (
 	"testing"
 
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 )
 
 // The authority floor is what actually decides whether an ambient (listen-origin) turn can reach a

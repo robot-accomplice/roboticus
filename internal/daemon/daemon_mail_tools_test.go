@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/mailsim"
+	"roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/mailsim"
 )
 
 // imapSim starts an IMAP simulator over mb and returns its port.

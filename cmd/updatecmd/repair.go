@@ -102,14 +102,14 @@ func cleanupStaleSidecars(execPath string, summary *RepairSummary) {
 		summary.addWithCommand(
 			"stale_sidecars",
 			"needs_manual_action",
-			"removed some sidecars; blocked sidecars may be held by a running Kopos daemon or another process. Stop Kopos and rerun `kopos upgrade all`; if still blocked, use the fallback command. Blocked sidecars: "+strings.Join(blocked, "; "),
+			"removed some sidecars; blocked sidecars may be held by a running Roboticus daemon or another process. Stop Roboticus and rerun `roboticus upgrade all`; if still blocked, use the fallback command. Blocked sidecars: "+strings.Join(blocked, "; "),
 			staleSidecarCleanupCommand(blocked),
 		)
 	case len(blocked) > 0:
 		summary.addWithCommand(
 			"stale_sidecars",
 			"needs_manual_action",
-			"blocked sidecars may be held by a running Kopos daemon or another process. Stop Kopos and rerun `kopos upgrade all`; if still blocked, use the fallback command. Blocked sidecars: "+strings.Join(blocked, "; "),
+			"blocked sidecars may be held by a running Roboticus daemon or another process. Stop Roboticus and rerun `roboticus upgrade all`; if still blocked, use the fallback command. Blocked sidecars: "+strings.Join(blocked, "; "),
 			staleSidecarCleanupCommand(blocked),
 		)
 	default:
@@ -130,20 +130,20 @@ func staleSidecarCleanupCommand(blocked []string) string {
 		}
 	}
 	if len(paths) == 0 {
-		return "Stop any running Kopos process, then remove the stale .old* sidecar files manually."
+		return "Stop any running Roboticus process, then remove the stale .old* sidecar files manually."
 	}
 	if runtime.GOOS == "windows" {
 		quoted := make([]string, 0, len(paths))
 		for _, path := range paths {
 			quoted = append(quoted, "'"+strings.ReplaceAll(path, "'", "''")+"'")
 		}
-		return "Stop Kopos, then run in an elevated PowerShell: Remove-Item -LiteralPath " + strings.Join(quoted, ", ") + " -Force"
+		return "Stop Roboticus, then run in an elevated PowerShell: Remove-Item -LiteralPath " + strings.Join(quoted, ", ") + " -Force"
 	}
 	quoted := make([]string, 0, len(paths))
 	for _, path := range paths {
 		quoted = append(quoted, strconv.Quote(path))
 	}
-	return "Stop Kopos, then run: rm -f -- " + strings.Join(quoted, " ")
+	return "Stop Roboticus, then run: rm -f -- " + strings.Join(quoted, " ")
 }
 
 func isSidecarForExecutable(execPath, sidecar string) bool {

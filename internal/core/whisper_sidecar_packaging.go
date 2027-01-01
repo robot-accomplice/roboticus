@@ -34,7 +34,7 @@ func WhisperSidecarBinaryPath(instanceDir string) string {
 	return filepath.Join(instanceDir, WhisperSidecarDirName, "bin", name)
 }
 
-// WhisperSidecarPackagedForPlatform reports whether a kopos release carries a
+// WhisperSidecarPackagedForPlatform reports whether a roboticus release carries a
 // whisper-server asset for the platform this binary was built for.
 //
 // It exists because "enabled" and "can exist" are different questions and the config
@@ -42,7 +42,7 @@ func WhisperSidecarBinaryPath(instanceDir string) string {
 // whisper-server binaries for Linux (x64, arm64) and Windows x64 only; its sole macOS
 // asset is an xcframework library bundle, which is not a server executable. The release
 // pipeline packages exactly the platforms upstream ships (.github/workflows/release.yml,
-// "Build bundled whisper sidecar runtime"), so on macOS there is nothing for `kopos
+// "Build bundled whisper sidecar runtime"), so on macOS there is nothing for `roboticus
 // upgrade` to install and the daemon would find no binary.
 //
 // Keep this list and the release workflow's platform case in step: a platform added

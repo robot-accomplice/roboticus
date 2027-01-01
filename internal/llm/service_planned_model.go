@@ -5,7 +5,7 @@ package llm
 import (
 	"context"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // PlannedModel reports the "provider/model" spec the next escalating request on this context would

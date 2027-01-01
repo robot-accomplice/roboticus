@@ -1,7 +1,7 @@
 package updatecmd
 
 import (
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 	"strings"
 )
 

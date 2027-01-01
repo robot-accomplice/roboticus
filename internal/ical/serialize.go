@@ -13,7 +13,7 @@ const (
 	lineOctetLimit = 75
 
 	crlf   = "\r\n"
-	prodID = "-//Outrider Labs//kopos//EN"
+	prodID = "-//Outrider Labs//roboticus//EN"
 )
 
 // SerializeCalendar wraps the events in a VCALENDAR document, ready for a write.

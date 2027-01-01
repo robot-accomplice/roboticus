@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // TestSoak_EpisodicCrossTierWaste measures how many non-episodic results

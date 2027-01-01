@@ -12,7 +12,7 @@ import (
 	"github.com/shirou/gopsutil/v4/mem"
 	"github.com/shirou/gopsutil/v4/process"
 
-	"kopos/internal/hostresources"
+	"roboticus/internal/hostresources"
 )
 
 var (

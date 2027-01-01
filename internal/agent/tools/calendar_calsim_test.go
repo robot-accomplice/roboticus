@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/calendar"
-	"kopos/internal/calsim"
+	"roboticus/internal/calendar"
+	"roboticus/internal/calsim"
 )
 
 const calsimCollection = "/calendars/zack/default/"

@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turnpolicy"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turnpolicy"
+	"roboticus/internal/testutil"
 )
 
 // A lesson changes how the agent acts for the principal, so only the operator's turns carry the

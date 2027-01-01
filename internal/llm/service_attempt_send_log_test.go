@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // The agent loop logs its send line before routing, when the request names no model, so that

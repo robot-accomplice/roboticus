@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/keystore"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/keystore"
+	"roboticus/internal/testutil"
 )
 
 var (
@@ -101,7 +101,7 @@ func TestSetAppSetting_SecretNeverReachesDatabase(t *testing.T) {
 }
 
 func TestSetAppSetting_LockedKeystoreFailsAndWritesNothing(t *testing.T) {
-	t.Setenv("KOPOS_MASTER_KEY", "")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "")
 	store := testutil.TempStore(t)
 	locked, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(t.TempDir(), "ks.enc")})
 	if err != nil {

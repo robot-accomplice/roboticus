@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"kopos/internal/pathargs"
+	"roboticus/internal/pathargs"
 )
 
 // NormalizeSourceReadArguments completes missing source-read targets from the

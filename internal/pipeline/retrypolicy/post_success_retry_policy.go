@@ -1,8 +1,8 @@
 package retrypolicy
 
 import (
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/pipeline/guards"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/pipeline/guards"
 )
 
 // ExecutionProgress captures whether the current turn has already made

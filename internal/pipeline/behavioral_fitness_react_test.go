@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/testutil"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/testutil"
 )
 
 func TestFitness_ReactTraceRoundTrip(t *testing.T) {

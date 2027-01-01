@@ -1,8 +1,8 @@
 package mailruntime
 
 import (
-	"kopos/internal/keystore"
-	"kopos/internal/oauth"
+	"roboticus/internal/keystore"
+	"roboticus/internal/oauth"
 )
 
 const (

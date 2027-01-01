@@ -3,7 +3,7 @@
 
 package updatecmd
 
-import "kopos/internal/version"
+import "roboticus/internal/version"
 
 // Version comparison lives in internal/version so app installs share it.
 var (

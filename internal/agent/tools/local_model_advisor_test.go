@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/hostresources"
-	hostsampler "kopos/internal/hostresources/sampler"
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/hostresources"
+	hostsampler "roboticus/internal/hostresources/sampler"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 // TestLocalModelToolsClassification pins the confinement contract: the recommend

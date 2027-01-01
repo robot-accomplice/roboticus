@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 // A tool the model hydrated with request_tools, or called, in an earlier turn of

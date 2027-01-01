@@ -14,8 +14,8 @@ package agent
 import (
 	"github.com/rs/zerolog/log"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
 )
 
 // toolPreambleReserveDivisor reserves budget/N of the input budget for the bounded

@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 const s3ExpertPackV1YAML = `
@@ -211,8 +211,8 @@ func TestS3SeedPackEval(t *testing.T) {
 		wres.Withdrawn, postWithdrawHits, len(packV1.Questions), postWithdrawLocal)
 
 	// --- Arm 4: Live store copy (S3 recall + non-regression on principal recall cases) ---
-	storePath := os.Getenv("KOPOS_S3_STORE")
-	casesPath := os.Getenv("KOPOS_S3_PLAIN_CASES")
+	storePath := os.Getenv("ROBOTICUS_S3_STORE")
+	casesPath := os.Getenv("ROBOTICUS_S3_PLAIN_CASES")
 	if storePath == "" {
 		return
 	}

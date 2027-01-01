@@ -8,8 +8,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent/memory"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/llm"
 )
 
 // buildState threads the evolving request assembly across the phases of

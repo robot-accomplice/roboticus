@@ -8,7 +8,7 @@ import (
 	"os"
 	"sync"
 
-	"kopos/internal/events"
+	"roboticus/internal/events"
 )
 
 // ConfigChangeSource labels the entry point that triggered a config mutation.

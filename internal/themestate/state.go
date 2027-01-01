@@ -13,9 +13,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/httpx"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/httpx"
 )
 
 var (

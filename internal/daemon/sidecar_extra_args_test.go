@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/hardware"
+	"roboticus/internal/core"
+	"roboticus/internal/hardware"
 )
 
 // Every bundled external-application sidecar must honor operator-configured extra_args

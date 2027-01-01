@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // insertPendingConsent stores a pending cross-channel consent for a new

@@ -23,9 +23,9 @@
 package perception
 
 import (
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/turntext"
 	"strings"
 )
 

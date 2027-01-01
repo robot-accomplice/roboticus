@@ -6,8 +6,8 @@ import (
 	"context"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/session"
+	"roboticus/internal/core"
+	"roboticus/internal/session"
 )
 
 // IdeaDecider records the operator's decision on a proposed idea. The id may be the short

@@ -280,7 +280,7 @@
     _mcpStartOAuth: function(name) {
       // Non-CLI MCP OAuth via the websocket control seam: the daemon discovers + registers
       // + starts the flow and returns the authorize URL; it completes the localhost callback
-      // and stores the token in the background (equivalent to `kopos mcp auth <name>`).
+      // and stores the token in the background (equivalent to `roboticus mcp auth <name>`).
       // Targets the RUNNING config, so the server must already be saved+applied.
       toast('Starting OAuth for "' + name + '"...');
       App._wsControlRequest('mcp.oauth.start', { name: name }, 60000).then(function(r) {
@@ -430,7 +430,7 @@
           // The config file editor and the authority matrix are expert views: grouped apart
           // under an "Advanced" marker so the form reads as the normal path.
           + '<span class="tabs-group-label" aria-hidden="true">Advanced</span>'
-          + '<button class="' + (mode === 'raw' ? 'active' : '') + '" data-settings-mode="raw" title="Edit kopos.toml directly">Config file (TOML)</button>'
+          + '<button class="' + (mode === 'raw' ? 'active' : '') + '" data-settings-mode="raw" title="Edit roboticus.toml directly">Config file (TOML)</button>'
           + '<button class="' + (mode === 'access' ? 'active' : '') + '" data-settings-mode="access" title="Authority matrix: who may use which tools">Access Control</button>'
           + '</div>';
         // ── Signature sticky save bar (E4) ────────────────────────────────────
@@ -788,7 +788,7 @@
             'stt_model': 'Speech-to-text model for voice input transcription.',
             'tts_model': 'Text-to-speech model for voice output synthesis.',
             'tts_voice': 'Voice preset for TTS output.',
-            'whisper_path': 'Optional path to whisper.cpp executable. If empty, Kopos discovers whisper-cli or whisper on PATH.',
+            'whisper_path': 'Optional path to whisper.cpp executable. If empty, Roboticus discovers whisper-cli or whisper on PATH.',
             'whisper_model_path': 'Path to the local whisper.cpp model file used for local transcription.',
             'input_device_id': 'Preferred microphone/input device ID. Use the media device inventory before setting this.',
             'output_device_id': 'Preferred audio output route ID. Use the media device inventory before setting this.',
@@ -896,7 +896,7 @@
             'planner.enabled': 'Enable the action planner for multi-step task decomposition.',
             'sandbox.enabled': 'Enable OS-level sandbox confinement for tool execution.',
             'tier_adapt.enabled': 'Enable adaptive tier adjustment based on query complexity.',
-            'update.enabled': 'Check for kopos updates on startup.',
+            'update.enabled': 'Check for roboticus updates on startup.',
             'classifier.enabled': 'Enable intent classification for routing decisions.',
             'devices.pairing_enabled': 'Enable device pairing for cross-device session sync.',
             'circuit_breaker.enabled': 'Enable circuit breakers for provider failure isolation.',
@@ -1103,7 +1103,7 @@
         var _schemaIdx = self._schemaIndex || {};
         // Field label cell: the plain name, with the (?) help trigger and restart/critical
         // badges beside it. The raw config key is in the label's tooltip, for the operator
-        // who edits kopos.toml or reads logs.
+        // who edits roboticus.toml or reads logs.
         var _fieldLabelCell = function(displayKey, configPath, tooltipHtml, badges) {
           return settingsLabelCell(prettyLabel(displayKey), configPath, tooltipHtml, badges);
         };
@@ -1255,7 +1255,7 @@
           if (isImmutableSection) {
             var immSectionTitle = sectionDisplayLabels[section] || (groupSections.length === 1 ? group.label : prettyLabel(section));
             html += '<div class="settings-section"><div class="settings-section-title">' + esc(immSectionTitle) + ' <span class="badge muted" style="font-size:0.6rem">restart required</span></div>'
-              + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.5rem">This section is immutable at runtime. Edit &#96;kopos.toml&#96; and restart.</div>';
+              + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.5rem">This section is immutable at runtime. Edit &#96;roboticus.toml&#96; and restart.</div>';
             // Render as editable fields — changes save to TOML but require restart.
             Object.keys(sectionData).forEach(function(key) {
               var val = sectionData[key];
@@ -1672,7 +1672,7 @@
         + '<div class="settings-section" style="border-color:rgba(234,179,8,0.4);background:linear-gradient(100deg,rgba(234,179,8,0.08),transparent)">'
         + '<div class="settings-section-title" style="color:var(--warning)" title="Agency authority">Proactive behavior and safety</div>'
         + '<div style="font-size:0.78rem;line-height:1.55;color:var(--text);margin-bottom:0.65rem">'
-        + 'These settings decide how much Kopos does on its own, and when it must ask you first. A change needs your typed confirmation, and Kopos records it.'
+        + 'These settings decide how much Roboticus does on its own, and when it must ask you first. A change needs your typed confirmation, and Roboticus records it.'
         + '</div>'
         + '<details class="settings-advanced"><summary>How changes are applied</summary>'
         + '<div style="font-size:0.72rem;line-height:1.5;color:var(--muted)">Agency and autonomy are authority-bearing runtime controls. This panel renders finite persisted controls and intentionally does not save through ordinary config routes. '
@@ -1701,8 +1701,8 @@
         + '<div style="margin-top:0.65rem"><div class="settings-label">Allowed action classes</div>' + listValue(agency.allowed_action_classes || []) + '</div>'
         + '</div>'
         + renderLastEvaluation(agency.last_evaluation)
-        + renderDiscreteSlider('How proactive (agency)', 'agency_level', agencyLevel, agencyStops, 'How actively Kopos looks for useful work on its own.')
-        + renderDiscreteSlider('When to ask first (autonomy)', 'autonomy_level', autonomyLevel, autonomyStops, 'When Kopos must ask you before it does approved work.')
+        + renderDiscreteSlider('How proactive (agency)', 'agency_level', agencyLevel, agencyStops, 'How actively Roboticus looks for useful work on its own.')
+        + renderDiscreteSlider('When to ask first (autonomy)', 'autonomy_level', autonomyLevel, autonomyStops, 'When Roboticus must ask you before it does approved work.')
         + '<div class="settings-section" style="border-color:var(--border-ghost)">'
         + '<div class="settings-section-title">Autonomy is not permission</div>'
         + '<div style="font-size:0.74rem;line-height:1.55;color:var(--muted)">Autonomy controls <strong>when</strong> the agent asks before acting and whether it self-initiates work. It does <strong>not</strong> grant the agent the <strong>capability</strong> to run shell/CLI/tools — that is gated separately by the security allowlists (filesystem, interpreter, tool surfaces). Setting autonomy to a level that never asks does not enable any tool the security policy still denies; it only removes the confirmation step for actions already permitted.</div>'

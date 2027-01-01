@@ -87,7 +87,7 @@ func FirstValue(fields map[string]json.RawMessage, keys []string) string {
 //
 // This is deliberately NOT a raw scan of every value whatever its shape, which is what the
 // hardline approval floor does. The floor can afford that because its patterns (authorized_keys,
-// mkfs, rm -rf /) do not occur in ordinary content. A caller scanning for .env, kopos.toml or
+// mkfs, rm -rf /) do not occur in ordinary content. A caller scanning for .env, roboticus.toml or
 // /etc/ would deny routine writes, because those strings occur in documentation and source
 // constantly. The shape test is what keeps a file's CONTENT out of the scan.
 func Candidates(argsJSON string) []string {

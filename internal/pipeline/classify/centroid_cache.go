@@ -4,7 +4,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // centroidCache holds one classifier's centroids, keyed by the embedding

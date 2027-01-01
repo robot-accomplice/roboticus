@@ -10,8 +10,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	hostsampler "kopos/internal/hostresources/sampler"
+	"roboticus/internal/core"
+	hostsampler "roboticus/internal/hostresources/sampler"
 )
 
 const (

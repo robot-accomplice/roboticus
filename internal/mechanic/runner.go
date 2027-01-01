@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/browserruntime"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/browserruntime"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 
 	"github.com/rs/zerolog/log"
 )
@@ -227,7 +227,7 @@ func memoryRetentionOf(cfg *core.Config) *core.MemoryRetentionConfig {
 }
 
 // domainDeadline bounds one domain's run. A domain can block in a system call that ignores ctx:
-// on 2026-12-08 open() on a vault on an iCloud-synced Desktop never returned, and `kopos mechanic
+// on 2026-12-08 open() on a vault on an iCloud-synced Desktop never returned, and `roboticus mechanic
 // check` hung for hours with no output. The daemon's maintenance heartbeat calls the same domain
 // synchronously. The workspace judge makes one model call per candidate file, so a slow but
 // healthy pass can take minutes; the bound is set well above that. A var only so tests can shorten it.

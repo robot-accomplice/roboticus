@@ -3,7 +3,7 @@ package channels
 import (
 	"testing"
 
-	"kopos/internal/mailsim"
+	"roboticus/internal/mailsim"
 
 	"github.com/pelletier/go-toml/v2"
 )

@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ResolvePeerToken expands an "env:VAR" token reference or returns the trimmed literal.
@@ -19,9 +19,9 @@ func ResolvePeerToken(raw string) string {
 	return trimmed
 }
 
-// AuthenticatePeer matches a bearer token (constant-time) and optional X-Kopos-Peer handle
+// AuthenticatePeer matches a bearer token (constant-time) and optional X-Roboticus-Peer handle
 // against configured A2A peers. A peer with an empty resolved token never authenticates.
-// If X-Kopos-Peer carries the sender's agent name (e.g. "Duncan") while the receiver's
+// If X-Roboticus-Peer carries the sender's agent name (e.g. "Duncan") while the receiver's
 // [[a2a.peers]] alias is a host name (e.g. "mac"), an exact handle+token match is preferred
 // first, and a unique constant-time bearer token match still authenticates cleanly.
 func AuthenticatePeer(peers []core.A2APeerConfig, bearerToken, peerHandleHeader string) (core.A2APeerConfig, bool) {

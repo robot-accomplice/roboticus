@@ -12,16 +12,16 @@ The dreaming plan (phase 2 item 4) asks for the prompt-cache effect of the runti
 2. Replay every session with 3 or more user turns, turn by turn, in the daemon's order:
    1. Reload the last 50 persisted messages (`db.LoadRecentContextMessages`), and mark the messages before the last pause longer than `core.SittingGap` as an earlier sitting.
    2. Add the new user message.
-   3. With `KOPOS_F8_MEMORY=1`, give the builder a retrieval band made from the turn's question, so the band changes each turn, as the daemon's does.
+   3. With `ROBOTICUS_F8_MEMORY=1`, give the builder a retrieval band made from the turn's question, so the band changes each turn, as the daemon's does.
    4. In arm "on", give the builder the digest that the producer writes after the previous turn, from that same 50-message window (`compaction.Engine`, no summarizer, kept only when the proof holds).
    5. Build the request with the context builder. Each arm has its own prompt-ledger entry.
-3. For each turn, measure the request size, and the tokens that it shares as a prefix with the previous turn's request (reused). Uncached = size - reused. With `KOPOS_F8_LOG`, the prompt ledger's keep-or-rebuild decisions and their reasons go to a file.
+3. For each turn, measure the request size, and the tokens that it shares as a prefix with the previous turn's request (reused). Uncached = size - reused. With `ROBOTICUS_F8_LOG`, the prompt ledger's keep-or-rebuild decisions and their reasons go to a file.
 
 No model runs. The harness is `internal/agent/f8_digest_eval_test.go` (build tag `f8eval`).
 
 ## The first result is withdrawn
 
-The first measurement (2026-12-17, 19% off and 26% on) built both arms of each turn with the same session ID. The prompt ledger keeps one entry per session ID, so each arm replaced the other arm's previous request, and every turn was built fresh. `KOPOS_F8_SHARED_LEDGER=1` reproduces that fault. The first replay also had no retrieval band, and the daemon's band changes each turn.
+The first measurement (2026-12-17, 19% off and 26% on) built both arms of each turn with the same session ID. The prompt ledger keeps one entry per session ID, so each arm replaced the other arm's previous request, and every turn was built fresh. `ROBOTICUS_F8_SHARED_LEDGER=1` reproduces that fault. The first replay also had no retrieval band, and the daemon's band changes each turn.
 
 ## Result
 
@@ -77,7 +77,7 @@ Tests: `TestPromptLedger_NewTurnKeepsThePreviousRequestWhenTheReloadWindowSlides
 ## Reproduce
 
 ```bash
-KOPOS_F8_STORE=<store copy> KOPOS_F8_OUT=replay.jsonl KOPOS_F8_BUDGET=24576 \
-  KOPOS_F8_MEMORY=1 KOPOS_F8_LOG=ledger.log \
+ROBOTICUS_F8_STORE=<store copy> ROBOTICUS_F8_OUT=replay.jsonl ROBOTICUS_F8_BUDGET=24576 \
+  ROBOTICUS_F8_MEMORY=1 ROBOTICUS_F8_LOG=ledger.log \
   go test -tags f8eval -run TestF8DigestReplay -count=1 ./internal/agent/
 ```

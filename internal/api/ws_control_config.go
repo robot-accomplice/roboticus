@@ -4,12 +4,12 @@ package api
 import (
 	"context"
 	"errors"
-	"kopos/internal/agent/tools"
-	"kopos/internal/appstate"
-	"kopos/internal/configstate"
-	"kopos/internal/core"
-	"kopos/internal/pluginstate"
-	corewallet "kopos/internal/wallet"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/appstate"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
+	"roboticus/internal/pluginstate"
+	corewallet "roboticus/internal/wallet"
 	"strings"
 	"time"
 )

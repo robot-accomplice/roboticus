@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // TestProveDetectsMissing confirms the proof correctly partitions preserved vs

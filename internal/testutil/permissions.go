@@ -8,7 +8,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // SetHome redirects the user home directory for the duration of the test, on every OS.
@@ -16,7 +16,7 @@ import (
 // This is the ONLY supported way for a test to redirect home. Setting HOME by hand is a silent
 // no-op on Windows (core.homeDir reads USERPROFILE there), so a test that hand-rolls
 // t.Setenv("HOME", ...) keeps resolving the REAL user home and its writes land on the developer's
-// live ~/.kopos -- config, wallet, keystore, state.db. That is how `go test ./internal/core/`
+// live ~/.roboticus -- config, wallet, keystore, state.db. That is how `go test ./internal/core/`
 // destroyed an operator's config on 2026-07-16. TestHomeIsolationIsCentralized enforces this.
 //
 // It sets both halves deliberately:
@@ -50,7 +50,7 @@ func PathOutsideRoot(t testing.TB, root string, elems ...string) string {
 		base = volume + string(filepath.Separator)
 	}
 	if len(elems) == 0 {
-		elems = []string{"kopos-outside"}
+		elems = []string{"roboticus-outside"}
 	}
 	parts := append([]string{base}, elems...)
 	return filepath.Join(parts...)

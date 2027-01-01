@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestFindOrCreateSession(t *testing.T) {
@@ -127,7 +127,7 @@ func TestInsertMessage(t *testing.T) {
 
 	sess, _ := store.FindOrCreateSession(ctx, "agent-1", "web:test")
 
-	msgID, err := store.InsertMessage(ctx, sess.ID, "user", "Hello, kopos!")
+	msgID, err := store.InsertMessage(ctx, sess.ID, "user", "Hello, roboticus!")
 	if err != nil {
 		t.Fatalf("InsertMessage() error: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestInsertMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("message should exist: %v", err)
 	}
-	if content != "Hello, kopos!" {
-		t.Errorf("content = %q, want %q", content, "Hello, kopos!")
+	if content != "Hello, roboticus!" {
+		t.Errorf("content = %q, want %q", content, "Hello, roboticus!")
 	}
 }

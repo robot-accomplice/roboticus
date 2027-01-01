@@ -53,7 +53,7 @@
       // Sessions with a leading ":" scope_key (":<id>") are machine/scheduler sessions
       // (see db.machineScopePattern) and belong in Console -> Sessions, not Workspace chat.
       if (scope.indexOf(':') === 0 || scope.indexOf('agency:') === 0 || scope.indexOf('subagent:') === 0 || scope.indexOf('cron:') === 0 || scope.indexOf('heartbeat:') === 0) return false;
-      if (!sidAgent || sidAgent === 'default' || sidAgent === 'kopos-default') return true;
+      if (!sidAgent || sidAgent === 'default' || sidAgent === 'roboticus-default') return true;
       return !rootAgentId || sidAgent === rootAgentId;
     },
 

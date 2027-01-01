@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/redact"
+	"roboticus/internal/db"
+	"roboticus/internal/redact"
 )
 
 // These tests encode WHY the scrub lives at the sink rather than at the callers.

@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // DecideProposalTool lets the operator accept or reject proactive agency proposals in plain

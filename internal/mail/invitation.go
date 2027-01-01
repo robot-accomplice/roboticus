@@ -8,7 +8,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/ical"
+	"roboticus/internal/ical"
 )
 
 // KOP-359. An inbound calendar invitation becomes a record the principal sees. The engine takes

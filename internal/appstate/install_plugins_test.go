@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/plugin"
+	"roboticus/internal/plugin"
 )
 
 // writeAppPlugin adds plugins/<dir>/manifest.toml to an app package fixture.

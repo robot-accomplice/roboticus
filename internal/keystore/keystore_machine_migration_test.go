@@ -8,7 +8,7 @@ import (
 )
 
 // writeLegacyKeystore creates a keystore encrypted the way the product did
-// BEFORE the rename: same machine-id, "roboticus-machine-key:" prefix.
+// BEFORE the rename: same machine-id, "kopos-machine-key:" prefix.
 func writeLegacyKeystore(t *testing.T, dir, id string, secrets map[string]string) string {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, "machine-id"), []byte(id), 0600); err != nil {
@@ -76,7 +76,7 @@ func TestOpenMachineKeystore_MigratesOnDiskSoTheFallbackIsNotNeededAgain(t *test
 }
 
 // An operator who names a key gets that key. Falling back would hide a typo'd
-// KOPOS_MASTER_KEY behind a success and silently open a different keystore than
+// ROBOTICUS_MASTER_KEY behind a success and silently open a different keystore than
 // the one they asked for.
 func TestOpenMachineKeystore_NeverFallsBackForAnOperatorSuppliedKey(t *testing.T) {
 	dir := t.TempDir()
@@ -84,7 +84,7 @@ func TestOpenMachineKeystore_NeverFallsBackForAnOperatorSuppliedKey(t *testing.T
 	path := writeLegacyKeystore(t, dir, id, map[string]string{"groq_api_key": "sk-two"})
 
 	if _, _, err := openMachineKeystoreReport(path, machineKeyPrefix+id, true); err == nil {
-		t.Fatal("an explicit KOPOS_MASTER_KEY must fail loudly, not silently try another passphrase")
+		t.Fatal("an explicit ROBOTICUS_MASTER_KEY must fail loudly, not silently try another passphrase")
 	}
 }
 

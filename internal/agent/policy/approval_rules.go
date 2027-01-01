@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"kopos/internal/agent/tools"
+	"roboticus/internal/agent/tools"
 )
 
 // ApprovalRule is one argument-aware approval decision. It mirrors core.ApprovalRule; policy does

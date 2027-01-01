@@ -146,11 +146,12 @@ func findConcreteImplementations(parsed map[string]*ast.File, pkgDir string, req
 	prefix := filepath.ToSlash(pkgDir) + "/"
 
 	for path, f := range parsed {
-		if filepath.Dir(path) != filepath.ToSlash(pkgDir) && !strings.HasPrefix(path, prefix) {
+		dir := filepath.ToSlash(filepath.Dir(path))
+		if dir != filepath.ToSlash(pkgDir) && !strings.HasPrefix(path, prefix) {
 			continue
 		}
 		// Only inspect direct package files, not subpackages.
-		if filepath.Dir(path) != filepath.ToSlash(pkgDir) {
+		if dir != filepath.ToSlash(pkgDir) {
 			continue
 		}
 		for _, decl := range f.Decls {

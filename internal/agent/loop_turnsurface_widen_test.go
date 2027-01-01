@@ -8,7 +8,7 @@ package agent
 import (
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
+	agenttools "roboticus/internal/agent/tools"
 )
 
 // WHY: a ranked surface came from the embedding pruner, so an absent tool is a pruning

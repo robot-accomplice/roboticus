@@ -6,7 +6,7 @@ package db
 import (
 	"context"
 	"fmt"
-	"kopos/internal/ledgervocab"
+	"roboticus/internal/ledgervocab"
 	"strings"
 
 	"github.com/rs/zerolog/log"

@@ -3,7 +3,7 @@ package daemon
 
 import (
 	"context"
-	"kopos/internal/core"
+	"roboticus/internal/core"
 	"testing"
 	"time"
 )
@@ -127,7 +127,7 @@ func TestDaemon_NewWithCustomPort(t *testing.T) {
 
 func TestServiceConfig_Fields(t *testing.T) {
 	cfg := ServiceConfig()
-	if cfg.Name != "kopos" {
+	if cfg.Name != "roboticus" {
 		t.Errorf("name = %q", cfg.Name)
 	}
 	if cfg.DisplayName == "" {

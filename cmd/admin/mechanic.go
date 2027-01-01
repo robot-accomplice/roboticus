@@ -5,7 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,8 +16,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 //go:embed mechanic_banner.txt
@@ -399,7 +399,7 @@ func repairToolchainHelpersWithDeps(
 		Name:             mechanicCheckGoshScriptingEngine,
 		Status:           mechanicStatusNeedsManualAction,
 		Detail:           "gosh install completed but its location could not be resolved from `go env`",
-		SuggestedCommand: "add $(go env GOPATH)/bin to PATH, then rerun kopos mechanic --repair",
+		SuggestedCommand: "add $(go env GOPATH)/bin to PATH, then rerun roboticus mechanic --repair",
 	})
 	return actions
 }

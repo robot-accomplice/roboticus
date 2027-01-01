@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // extractStageNames queries pipeline_traces for the given session and returns

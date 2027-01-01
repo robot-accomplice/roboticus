@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 type stubSummarizer struct {
@@ -92,7 +92,7 @@ func TestHostileSummarizer_CannotDropLoadBearingTokens(t *testing.T) {
 	}
 	eng := NewEngine(hostile)
 	window := []llm.Message{
-		{Role: "assistant", Content: "Verified 160 markdown files at /etc/kopos/config.toml with SHA256 deadbeef12345678 and budget 42.50 USD."},
+		{Role: "assistant", Content: "Verified 160 markdown files at /etc/roboticus/config.toml with SHA256 deadbeef12345678 and budget 42.50 USD."},
 	}
 
 	digest, err := eng.Compact(context.Background(), window, 256, CompactOptions{
@@ -115,7 +115,7 @@ func TestHostileSummarizer_CannotDropLoadBearingTokens(t *testing.T) {
 		combined.WriteString(m.Content)
 		combined.WriteByte('\n')
 	}
-	for _, token := range []string{"160", "/etc/kopos/config.toml", "42.50"} {
+	for _, token := range []string{"160", "/etc/roboticus/config.toml", "42.50"} {
 		if !strings.Contains(combined.String(), token) {
 			t.Fatalf("load-bearing token %q missing from digest:\n%s", token, combined.String())
 		}

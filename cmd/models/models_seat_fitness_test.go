@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 func TestPrintModelComparisonRows_RendersRoleWeightedSeatFitness(t *testing.T) {

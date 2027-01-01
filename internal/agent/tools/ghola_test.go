@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/proc"
+	"roboticus/internal/proc"
 )
 
 func TestGholaValidateTargetURL_RejectsPrivateHost(t *testing.T) {

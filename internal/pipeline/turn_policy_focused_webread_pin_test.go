@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func defNamed(n string) llm.ToolDef {

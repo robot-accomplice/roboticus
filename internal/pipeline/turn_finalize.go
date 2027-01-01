@@ -19,11 +19,11 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/db"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/proc"
+	"roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/proc"
 )
 
 // quiesceVerifyTimeout bounds how long finalizeTurn waits for a cancelled turn's tool executions to

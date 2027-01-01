@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
 )
 
 // The mcp.oauth.start control returns the authorization URL the dashboard opens, resolved

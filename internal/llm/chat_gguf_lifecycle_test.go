@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // The embedder GGUF tests (embedder_gguf_test.go) already prove the generic
@@ -24,7 +24,7 @@ import (
 // chatHostConfig builds a config whose loaded LocalChatHost resolves, via
 // EffectiveChatHost, to the given pinned spec. dbDir is used as InstanceDir so
 // BundledGGUFPath places the file inside the test's TempDir, never the operator's
-// ~/.kopos (instance isolation).
+// ~/.roboticus (instance isolation).
 func chatHostConfig(dbDir string, spec GGUFSpec) *core.Config {
 	cfg := &core.Config{}
 	cfg.Database.Path = filepath.Join(dbDir, "state.db")

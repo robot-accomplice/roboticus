@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // The whisper sidecar's asset name has the same job as the embedder's and one extra
@@ -18,7 +18,7 @@ import (
 // speech-to-text off entirely rather than merely degraded.
 func TestWhisperRuntimeAssetNameUsesCurrentPlatform(t *testing.T) {
 	name := bundledSidecarAssetName(whisperSidecarRuntime.assetPrefix, "v1.2.0")
-	if !strings.HasPrefix(name, "kopos-whisper-1.2.0-") {
+	if !strings.HasPrefix(name, "roboticus-whisper-1.2.0-") {
 		t.Fatalf("whisper runtime asset name = %q, want versioned whisper artifact", name)
 	}
 	if !strings.Contains(name, runtime.GOOS+"-"+runtime.GOARCH) {

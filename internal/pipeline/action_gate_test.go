@@ -1,7 +1,7 @@
 package pipeline
 
 import (
-	"kopos/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/tasksynth"
 	"testing"
 )
 

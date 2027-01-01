@@ -4,10 +4,10 @@ package agent
 import (
 	"context"
 	"fmt"
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/session"
-	"kopos/internal/textutil"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/session"
+	"roboticus/internal/textutil"
 	"regexp"
 	"strings"
 
@@ -245,7 +245,7 @@ func sanitizeToolsOffMessages(msgs []llm.Message) []llm.Message {
 				"If the observed results do not show that state, say so instead of answering from memory.",
 			)
 		case "user":
-			// kopos appends toolGroundingExecutionNote to the turn's user message.
+			// roboticus appends toolGroundingExecutionNote to the turn's user message.
 			// Match only the exact framework-injected note so user words stay untouched.
 			c = strings.ReplaceAll(c, toolGroundingInjectedNote, toolGroundingToolsOffNote)
 		}

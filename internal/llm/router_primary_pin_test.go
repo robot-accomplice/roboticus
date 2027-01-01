@@ -3,7 +3,7 @@ package llm
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestRoutingModePrimary_PinsAcrossSpecSpellings is the inert-pin regression.

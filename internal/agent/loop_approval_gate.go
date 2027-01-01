@@ -9,11 +9,11 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/ledgervocab"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/ledgervocab"
+	"roboticus/internal/llm"
 )
 
 // enforceApprovalGate applies the operator's approval policy to one tool call. It

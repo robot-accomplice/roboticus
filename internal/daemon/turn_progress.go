@@ -9,9 +9,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/channel"
-	"kopos/internal/llm"
-	"kopos/internal/textutil"
+	"roboticus/internal/channel"
+	"roboticus/internal/llm"
+	"roboticus/internal/textutil"
 )
 
 const (

@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"kopos/internal/themestate"
+	"roboticus/internal/themestate"
 	"net/http"
 	"strconv"
 	"strings"

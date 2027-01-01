@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"kopos/internal/agent"
-	"kopos/internal/core"
+	"roboticus/internal/agent"
+	"roboticus/internal/core"
 )
 
 func personaSurfaceRegistry(names ...string) *agent.ToolRegistry {

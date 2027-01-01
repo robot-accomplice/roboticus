@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent/skills"
-	"kopos/internal/configstate"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent/skills"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // KOP-332. A gated skill INSTALLED FROM AN APP PACKAGE must be blocked exactly like one written to

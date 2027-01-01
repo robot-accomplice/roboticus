@@ -5,10 +5,10 @@ import (
 	"errors"
 	"testing"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/core"
-	"kopos/internal/ledgervocab"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/core"
+	"roboticus/internal/ledgervocab"
+	"roboticus/internal/llm"
 )
 
 const operatorChatTurnID = "turn-chat"

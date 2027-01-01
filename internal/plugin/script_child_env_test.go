@@ -16,7 +16,7 @@ import (
 func TestScriptPlugin_PolicyPassthroughReachesScript(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.WriteFile(filepath.Join(dir, "envtool.sh"), []byte(portableMockShebang(t)), 0o755)
-	t.Setenv("KOPOS_MASTER_KEY", "k")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "k")
 	t.Setenv("GITHUB_TOKEN", "ghp_x")
 
 	var env []string
@@ -29,8 +29,8 @@ func TestScriptPlugin_PolicyPassthroughReachesScript(t *testing.T) {
 	if !slices.Contains(env, "GITHUB_TOKEN=ghp_x") {
 		t.Errorf("the listed passthrough did not reach the script: %v", env)
 	}
-	if slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "KOPOS_MASTER_KEY=") }) {
-		t.Errorf("KOPOS_MASTER_KEY reached the script: %v", env)
+	if slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "ROBOTICUS_MASTER_KEY=") }) {
+		t.Errorf("ROBOTICUS_MASTER_KEY reached the script: %v", env)
 	}
 }
 

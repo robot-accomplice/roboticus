@@ -5,8 +5,8 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 // ---------------------------------------------------------------------------

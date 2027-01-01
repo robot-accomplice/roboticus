@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 var mdLinkRe = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
@@ -49,7 +49,7 @@ var (
 	orchestrationRe    = regexp.MustCompile(`(?m)^---orchestration.*$`)
 	bracketCitationRe  = regexp.MustCompile(`\[\d+\]`)
 	multiBlankRe       = regexp.MustCompile(`\n{3,}`)
-	voiceRolePrefixRe  = regexp.MustCompile(`(?i)^\s*(assistant|agent|kopos)\s*:\s*(.+)$`)
+	voiceRolePrefixRe  = regexp.MustCompile(`(?i)^\s*(assistant|agent|roboticus)\s*:\s*(.+)$`)
 )
 
 // preprocess removes the artefacts a model leaves in its prose.

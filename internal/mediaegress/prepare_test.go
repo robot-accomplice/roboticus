@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/voice"
+	"roboticus/internal/voice"
 )
 
 type fakeSynthesizer struct {

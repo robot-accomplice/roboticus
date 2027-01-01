@@ -8,7 +8,7 @@
 // Each test sends a message through the real pipeline with mocked inference
 // and inspects the pipeline_traces table to verify behavioral invariants.
 //
-// Rust reference: crates/kopos-pipeline/src/core/ + context/
+// Rust reference: crates/roboticus-pipeline/src/core/ + context/
 
 package pipeline
 
@@ -17,9 +17,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/testutil"
 )
 
 // ── Trace Extraction Helpers ──────────────────────────────────────────────

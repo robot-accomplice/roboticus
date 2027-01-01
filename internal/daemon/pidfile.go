@@ -1,31 +1,31 @@
-// pidfile.go is the v1.0.6 PID-file surface: kopos daemon control
+// pidfile.go is the v1.0.6 PID-file surface: roboticus daemon control
 // verbs (stop, status, restart) need a way to find a running daemon
 // without re-booting the entire 12-step subsystem stack just to query
 // state. The pre-v1.0.6 path went through kardianos/service →
 // `launchctl unload` (or systemctl) which has three problems:
 //
-//   1. Only finds launchd-managed instances. A `kopos serve`
+//   1. Only finds launchd-managed instances. A `roboticus serve`
 //      foreground process is invisible to `launchctl print`, so
-//      `kopos daemon stop` returns the legacy and unhelpful
+//      `roboticus daemon stop` returns the legacy and unhelpful
 //      "Failed to stop ... launchctl ... Input/output error" instead
 //      of actually stopping the running daemon.
 //   2. Requires sudo on macOS even when the user just wants to
 //      manage their own runtime. The user mental model is that
-//      `kopos daemon stop` is THEIR tool — only OS service
+//      `roboticus daemon stop` is THEIR tool — only OS service
 //      management (launchctl bootstrap / systemctl) needs root.
 //   3. The pre-v1.0.6 Control() implementation runs the entire
 //      daemon boot just to construct a service object, which under
-//      sudo creates root-owned files in ~/.kopos that lock the
+//      sudo creates root-owned files in ~/.roboticus that lock the
 //      user out of subsequent unprivileged invocations.
 //
-// The PID file fixes all three. `kopos serve` writes the PID
-// file at the moment the HTTP server is ready; `kopos daemon
+// The PID file fixes all three. `roboticus serve` writes the PID
+// file at the moment the HTTP server is ready; `roboticus daemon
 // stop` reads it, sends SIGTERM, waits for graceful shutdown, and
 // returns idempotent success when the daemon was already stopped.
 // No sudo, no full boot, no chown side effects.
 //
 // The PID file lives at DaemonConfig.PIDFile when set, otherwise at
-// `<kopos-home>/kopos.pid`. The `kopos.pid` default sits
+// `<roboticus-home>/roboticus.pid`. The `roboticus.pid` default sits
 // alongside the DB and shares its 0o600-on-write tightening so the
 // PID is not exposed to other accounts on the host (a PID leak isn't
 // catastrophic on its own, but advertising the daemon's existence
@@ -45,19 +45,19 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/proc"
+	"roboticus/internal/core"
+	"roboticus/internal/proc"
 )
 
 // DefaultPIDFileName is the basename used when DaemonConfig.PIDFile is
-// empty. Lives next to the DB under the kopos home directory.
-const DefaultPIDFileName = "kopos.pid"
+// empty. Lives next to the DB under the roboticus home directory.
+const DefaultPIDFileName = "roboticus.pid"
 
 // PIDFilePath resolves the configured (or default) PID file path. When
 // the configured path is relative or unset, it's resolved against the
 // runtime instance home implied by the loaded config. That keeps
 // explicit --config test instances from writing control-plane files into
-// the operator's production ~/.kopos directory.
+// the operator's production ~/.roboticus directory.
 func PIDFilePath(cfg *core.Config) string {
 	if cfg != nil && cfg.Daemon.PIDFile != "" {
 		if filepath.IsAbs(cfg.Daemon.PIDFile) {
@@ -102,7 +102,7 @@ func WritePIDFile(path string) error {
 
 	// Write to a temp file in the same directory then rename so the
 	// PID file appears atomically — readers never see a partial PID.
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".kopos.pid.*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".roboticus.pid.*")
 	if err != nil {
 		return fmt.Errorf("create pid temp file: %w", err)
 	}

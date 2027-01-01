@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/agent"
-	agenttools "kopos/internal/agent/tools"
+	"roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
 )
 
 func TestObsidianVaultSearch_RescansOnIntervalAndSurfacesNewNotes(t *testing.T) {

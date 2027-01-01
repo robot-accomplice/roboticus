@@ -8,8 +8,8 @@ import (
 	"runtime"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 func TestRepairLocalInstallLayoutCreatesMissingDirsAndConfig(t *testing.T) {
@@ -18,23 +18,23 @@ func TestRepairLocalInstallLayoutCreatesMissingDirsAndConfig(t *testing.T) {
 
 	cfg := core.DefaultConfig()
 	cfg.Agent.Workspace = filepath.Join(home, "custom-workspace")
-	cfg.Plugins.Dir = filepath.Join(home, ".kopos", "plugins")
-	cfg.Server.LogDir = filepath.Join(home, ".kopos", "logs")
-	cfg.Database.Path = filepath.Join(home, ".kopos", "kopos.db")
-	cfg.Wallet.Path = filepath.Join(home, ".kopos", "wallet.enc")
-	configPath := filepath.Join(home, ".kopos", "kopos.toml")
+	cfg.Plugins.Dir = filepath.Join(home, ".roboticus", "plugins")
+	cfg.Server.LogDir = filepath.Join(home, ".roboticus", "logs")
+	cfg.Database.Path = filepath.Join(home, ".roboticus", "roboticus.db")
+	cfg.Wallet.Path = filepath.Join(home, ".roboticus", "wallet.enc")
+	configPath := filepath.Join(home, ".roboticus", "roboticus.toml")
 
 	actions, err := repairLocalInstallLayout(cfg, configPath, true)
 	if err != nil {
 		t.Fatalf("repairLocalInstallLayout: %v", err)
 	}
 	for _, path := range []string{
-		filepath.Join(home, ".kopos"),
+		filepath.Join(home, ".roboticus"),
 		cfg.Agent.Workspace,
-		filepath.Join(home, ".kopos", "skills"),
+		filepath.Join(home, ".roboticus", "skills"),
 		cfg.Plugins.Dir,
 		cfg.Server.LogDir,
-		filepath.Join(home, ".kopos", "data"),
+		filepath.Join(home, ".roboticus", "data"),
 	} {
 		info, err := os.Stat(path)
 		if err != nil {
@@ -69,10 +69,10 @@ func TestRepairSensitiveFilePermissionsTightensLooseFiles(t *testing.T) {
 	testutil.SetHome(t, home)
 
 	cfg := core.DefaultConfig()
-	cfg.Database.Path = filepath.Join(home, ".kopos", "kopos.db")
-	cfg.Wallet.Path = filepath.Join(home, ".kopos", "wallet.enc")
-	configPath := filepath.Join(home, ".kopos", "kopos.toml")
-	for _, path := range []string{configPath, cfg.Database.Path, cfg.Wallet.Path, filepath.Join(home, ".kopos", "keystore.enc")} {
+	cfg.Database.Path = filepath.Join(home, ".roboticus", "roboticus.db")
+	cfg.Wallet.Path = filepath.Join(home, ".roboticus", "wallet.enc")
+	configPath := filepath.Join(home, ".roboticus", "roboticus.toml")
+	for _, path := range []string{configPath, cfg.Database.Path, cfg.Wallet.Path, filepath.Join(home, ".roboticus", "keystore.enc")} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
 		}
@@ -85,7 +85,7 @@ func TestRepairSensitiveFilePermissionsTightensLooseFiles(t *testing.T) {
 	if !hasMechanicAction(actions, "sensitive_file_permissions", "repaired") {
 		t.Fatalf("expected repaired permissions action, got %#v", actions)
 	}
-	for _, path := range []string{configPath, cfg.Database.Path, cfg.Wallet.Path, filepath.Join(home, ".kopos", "keystore.enc")} {
+	for _, path := range []string{configPath, cfg.Database.Path, cfg.Wallet.Path, filepath.Join(home, ".roboticus", "keystore.enc")} {
 		info, err := os.Stat(path)
 		if err != nil {
 			t.Fatalf("stat %s: %v", path, err)

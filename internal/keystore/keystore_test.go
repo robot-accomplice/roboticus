@@ -1,7 +1,7 @@
 package keystore
 
 import (
-	"kopos/internal/core"
+	"roboticus/internal/core"
 	"os"
 	"path/filepath"
 	"testing"
@@ -128,7 +128,7 @@ func TestOpenKeystoreMachineForConfigUsesInstanceRoot(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(instance, "machine-id")); err != nil {
 		t.Fatalf("expected instance machine-id: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(instance, ".kopos", "keystore.enc")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(instance, ".roboticus", "keystore.enc")); !os.IsNotExist(err) {
 		t.Fatalf("nested HOME keystore should not exist, err=%v", err)
 	}
 

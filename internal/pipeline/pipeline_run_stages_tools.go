@@ -3,11 +3,11 @@ package pipeline
 
 import (
 	"context"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/pipeline/artifacts"
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turnpolicy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/pipeline/artifacts"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turnpolicy"
 	"strings"
 
 	"github.com/rs/zerolog/log"

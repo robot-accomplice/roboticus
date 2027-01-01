@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // print.go is the shared CLI design-language vocabulary: one set of themed

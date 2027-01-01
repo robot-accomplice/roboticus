@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // wireCapture records the exact request bodies a local client sends.

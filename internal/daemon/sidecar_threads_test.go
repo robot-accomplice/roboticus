@@ -3,8 +3,8 @@ package daemon
 import (
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/hardware"
+	"roboticus/internal/core"
+	"roboticus/internal/hardware"
 )
 
 // The two core shares partition the whole machine — the design rationale (chat

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"kopos/cmd"
-	"kopos/internal/security"
+	"roboticus/cmd"
+	"roboticus/internal/security"
 )
 
 func main() {
@@ -15,7 +15,7 @@ func main() {
 	// invocation it is an immediate no-op, so it must run before anything else.
 	security.HandleLandlockReexec()
 	// Re-exec so that the kernel's copy of the environment holds no secret, then restore the
-	// full environment in Go. It runs before cobra, which reads KOPOS_ variables (KOP-313).
+	// full environment in Go. It runs before cobra, which reads ROBOTICUS_ variables (KOP-313).
 	if err := security.HideExecEnv(); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
 	}

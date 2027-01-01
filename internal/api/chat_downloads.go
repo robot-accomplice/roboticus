@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // chatHostActivateTimeout bounds the runtime chat-sidecar restart triggered after an

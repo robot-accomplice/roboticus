@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestAgencyCommitmentRepository_LifecycleAndInitiativeEvents(t *testing.T) {

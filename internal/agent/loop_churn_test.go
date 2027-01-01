@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestLoop_TerminatesSameRouteNoProgressChurn(t *testing.T) {

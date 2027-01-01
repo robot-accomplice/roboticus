@@ -6,9 +6,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/session"
-	"kopos/internal/textutil"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/session"
+	"roboticus/internal/textutil"
 )
 
 // ChunkText splits text into chunks at sentence boundaries, each up to maxChars.

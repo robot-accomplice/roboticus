@@ -1,6 +1,6 @@
 package breakerview
 
-import "kopos/internal/llm"
+import "roboticus/internal/llm"
 
 func ReadStatus(llmSvc *llm.Service) map[string]any {
 	providers := []llm.ProviderStatus{}

@@ -9,10 +9,10 @@ import (
 const (
 	defaultLinuxWatchdogDevice     = "/dev/watchdog"
 	defaultSystemdManagerDropInDir = "/etc/systemd/system.conf.d"
-	linuxWatchdogDropInFile        = "99-kopos-watchdog.conf"
+	linuxWatchdogDropInFile        = "99-roboticus-watchdog.conf"
 )
 
-const linuxWatchdogDropInContent = `# Managed by kopos service install (KOP-69).
+const linuxWatchdogDropInContent = `# Managed by roboticus service install (KOP-69).
 # Enables the Linux hardware watchdog so a kernel/platform hard-freeze
 # auto-reboots instead of hanging indefinitely.
 [Manager]

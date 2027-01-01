@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // A remote caller must not be able to claim loopback with a header.

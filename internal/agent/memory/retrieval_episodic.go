@@ -9,8 +9,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 // retrieveEpisodic fetches from episodic_memory using a union strategy:

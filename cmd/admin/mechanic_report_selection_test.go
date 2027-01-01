@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/mechanic"
-	"kopos/internal/testutil"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/mechanic"
+	"roboticus/internal/testutil"
 )
 
 // TestSplitProposals_GroupsByKeyAndSeparatesInformational pins how the walk carves
@@ -89,7 +89,7 @@ func TestWalkDomainUnits_YesNoAllNone(t *testing.T) {
 // and accepting a skill never drags an unrelated domain along.
 func TestRepairMechanicDomains_AppliesAcceptedSubsetOnly(t *testing.T) {
 	// Isolate HOME: an empty core.Config resolves the default instance dir, which opened the
-	// operator's real ~/.kopos keystore until the pre-rename migration (fd1995e9) made that a write
+	// operator's real ~/.roboticus keystore until the pre-rename migration (fd1995e9) made that a write
 	// the guard stops.
 	testutil.SetHome(t, t.TempDir())
 	quietColor(t)

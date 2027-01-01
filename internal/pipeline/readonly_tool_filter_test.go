@@ -3,7 +3,7 @@ package pipeline
 import (
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // Under a read-only agency action the selected surface must not even offer

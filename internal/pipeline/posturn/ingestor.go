@@ -3,12 +3,12 @@ package posturn
 import (
 	"context"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/errbus"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/session"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/session"
 )
 
 // Ingestor holds what the post-turn writers read from the pipeline. The pipeline builds one

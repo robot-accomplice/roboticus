@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"kopos/internal/vecmath"
+	"roboticus/internal/vecmath"
 )
 
 // WHY THIS EXISTS. The pack answers questions about the product, but the only consumer was the
@@ -21,7 +21,7 @@ import (
 //
 // Lexical scores cannot decide WHEN to ground: over every soak prompt the term-frequency score of
 // this question is 12, below dozens of prompts that only share words with the docs (paths, "docs",
-// "kopos"). So the lexical index proposes passages and an embedding gate decides, the pattern of
+// "roboticus"). So the lexical index proposes passages and an embedding gate decides, the pattern of
 // the skills activation gate (internal/agent/skills/semantic.go).
 
 // Embedder embeds a retrieval query and a retrieval document. The two sides are embedded with the
@@ -144,7 +144,7 @@ func (g *Grounder) Ground(ctx context.Context, query string) Grounding {
 		return out
 	}
 	out.Reason = "best passage at or above threshold"
-	out.Text = "[Source-backed Kopos documentation, " + out.Best.Path + "]\n" + out.Best.Text +
+	out.Text = "[Source-backed Roboticus documentation, " + out.Best.Path + "]\n" + out.Best.Text +
 		"\nUse this as authority for what it states. Live state still requires runtime evidence."
 	return out
 }

@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"kopos/internal/pipeline"
+	"roboticus/internal/pipeline"
 )
 
 // dry_run is the only way a caller reaches the side-effect-free test preset. If the mapping

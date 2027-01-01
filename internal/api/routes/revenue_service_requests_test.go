@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/wallet/wallettest"
-	"kopos/internal/testutil"
+	"roboticus/internal/wallet/wallettest"
+	"roboticus/internal/testutil"
 )
 
 func TestListServiceRequests_QueryError(t *testing.T) {

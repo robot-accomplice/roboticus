@@ -352,7 +352,7 @@ func (c MemorySourceExtractionConfig) Settings() SourceExtractionSettings {
 // MemoryReviewConfig sets the review queue of memory candidates made from outside-author text
 // (memory.review).
 //
-// WHY. Only `kopos memory review` resolved the queue, and items waited there for weeks. A pending
+// WHY. Only `roboticus memory review` resolved the queue, and items waited there for weeks. A pending
 // item now expires, and the operator gets one notice for each new item (dreaming plan F6).
 type MemoryReviewConfig struct {
 	// ExpiryHours is how long a candidate waits for a decision before it expires.

@@ -8,12 +8,12 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/inflight"
-	"kopos/internal/pipeline/trace"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/inflight"
+	"roboticus/internal/pipeline/trace"
 )
 
 // ── Stage 1: Input validation ──────────────────────────────────────────

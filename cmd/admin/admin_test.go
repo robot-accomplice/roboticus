@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/db"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/db"
 )
 
 func TestAdminStatsCmd_DoesNotUseStatsAPILoopback(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 type Service struct {

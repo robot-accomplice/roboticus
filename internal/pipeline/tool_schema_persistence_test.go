@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/testutil"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/testutil"
 )
 
 // TestToolSchemaDiagnostics_RoundTripToRecordedState proves the three request-sizing figures survive

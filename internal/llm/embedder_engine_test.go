@@ -3,7 +3,7 @@ package llm
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func cfgWith(engine, provider string) *core.Config {

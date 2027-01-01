@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 )
 
 func newServiceInFlightCmd() *cobra.Command {

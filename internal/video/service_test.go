@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 type fakeExtractor struct {

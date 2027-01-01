@@ -3,10 +3,10 @@ package agent
 
 import (
 	"context"
-	"kopos/internal/agent/littlelamb"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
-	"kopos/internal/textutil"
+	"roboticus/internal/agent/littlelamb"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
+	"roboticus/internal/textutil"
 	"maps"
 	"strings"
 	"unicode/utf8"

@@ -3,8 +3,8 @@ package policy
 import (
 	"fmt"
 
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 )
 
 // RoleToolPolicyLoader returns the per-role tool policy for an RBAC role string, or nil

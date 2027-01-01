@@ -3,8 +3,8 @@ package routes
 import (
 	"net/http"
 
-	"kopos/internal/configstate"
-	"kopos/internal/core"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
 )
 
 type SchemaField = configstate.SchemaField

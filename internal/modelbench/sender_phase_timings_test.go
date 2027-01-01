@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"kopos/internal/agent"
-	"kopos/internal/db"
+	"roboticus/internal/agent"
+	"roboticus/internal/db"
 )
 
 // Phase timings must survive the read path against the REAL migrated schema.

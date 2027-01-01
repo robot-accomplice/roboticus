@@ -62,7 +62,7 @@ var turnLiveWebAcceptedMisses = map[string]string{
 //
 // Run from internal/pipeline:
 //
-//	kopos models embedder-check --hold -- go test -tags soak -count=1 -run TestTurnLiveWebCalibrationSoak . -v
+//	roboticus models embedder-check --hold -- go test -tags soak -count=1 -run TestTurnLiveWebCalibrationSoak . -v
 func TestTurnLiveWebCalibrationSoak(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

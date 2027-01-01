@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/turntext"
-	"kopos/internal/session"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/turntext"
+	"roboticus/internal/session"
 )
 
 // buildFollowupContextMessage formats the context-prefixed prompt for a

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // browserRefActuationTools are the browser tools whose `ref` parameter targets a concrete element the

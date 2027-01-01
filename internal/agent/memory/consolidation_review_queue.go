@@ -7,12 +7,12 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // The review queue holds memory candidates made from outside-author text until the operator
-// decides them (KOP-311). Only `kopos memory review` decided them, and items waited for weeks. Each
+// decides them (KOP-311). Only `roboticus memory review` decided them, and items waited for weeks. Each
 // curation run now expires the items older than memory.review.expiry_hours and tells the operator
 // once about the items held since the last notice (dreaming plan F6, docs/design/dreaming-f6-sources.md).
 
@@ -71,6 +71,6 @@ func ReviewNoticeText(n int, first time.Time) string {
 	}
 	return fmt.Sprintf("Memory review: %s for your decision. Each came from text that an outside author wrote, "+
 		"and it may hold instructions, so it enters memory only if you approve it. "+
-		"A candidate that nobody decides expires. The first expires on %s. To see and decide them, open Memory -> Review Queue in the dashboard or run: kopos memory review",
+		"A candidate that nobody decides expires. The first expires on %s. To see and decide them, open Memory -> Review Queue in the dashboard or run: roboticus memory review",
 		what, first.UTC().Format("2006-01-02 15:04 UTC"))
 }

@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestRequiredToolChoice_ConversationGreetingSetsToolChoiceNone(t *testing.T) {

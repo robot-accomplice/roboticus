@@ -11,8 +11,8 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/configstate"
-	"kopos/internal/testutil"
+	"roboticus/internal/configstate"
+	"roboticus/internal/testutil"
 )
 
 // fakeGate reports a fixed list of missing keys per feature.

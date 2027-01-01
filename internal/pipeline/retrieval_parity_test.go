@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/session"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/session"
 )
 
 // Milestone 1 acceptance: the retrieval artifact reaching the model must be

@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestWriterContention_AccountsTransactionHold pins that TRANSACTIONS are accounted

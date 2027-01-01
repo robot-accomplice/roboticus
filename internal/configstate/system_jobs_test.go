@@ -3,7 +3,7 @@ package configstate
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // findSystemJob returns the named job from the enumerated list, failing if absent.

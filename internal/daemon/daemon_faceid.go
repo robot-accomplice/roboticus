@@ -9,8 +9,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/camera"
-	"kopos/internal/core"
+	"roboticus/internal/camera"
+	"roboticus/internal/core"
 )
 
 // startFaceRecognitionLoop launches the optional local YuNet + SFace sidecar

@@ -6,11 +6,11 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 func (w *CronWorker) acquireLease(ctx context.Context, jobID string) bool {
-	// Use inline lease columns on cron_jobs (matches kopos approach).
+	// Use inline lease columns on cron_jobs (matches roboticus approach).
 	// Atomically claim the job if unleased or if the previous lease has expired.
 	// Leases compare against the wall clock, not the worker's test clock, because
 	// another instance reads the same lease.

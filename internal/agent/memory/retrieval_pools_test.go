@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // Source extraction adds many facts from mail, all newer than the principal's and often richer in

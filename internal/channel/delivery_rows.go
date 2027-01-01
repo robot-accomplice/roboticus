@@ -1,6 +1,6 @@
 package channel
 
-import "kopos/internal/db"
+import "roboticus/internal/db"
 
 // row maps an item to its delivery_queue row. Times are epoch ms.
 func (item *DeliveryItem) row() db.DeliveryRow {

@@ -6,10 +6,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline"
-	"kopos/internal/sessionstate"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/sessionstate"
 )
 
 // ListSessions returns all sessions, optionally filtered to only those with flight records.
@@ -101,7 +101,7 @@ func PostMessage(p pipeline.Runner, agentName ...string) http.HandlerFunc {
 			req.AgentID = "default"
 		}
 
-		name := "Kopos"
+		name := "Roboticus"
 		if len(agentName) > 0 && agentName[0] != "" {
 			name = agentName[0]
 		}

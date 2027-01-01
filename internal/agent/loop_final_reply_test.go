@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/llm"
 )
 
 // RECORDED 2026-12-08, turn cf9d12b2: the user asked for monitoring changes, the loop ended after a

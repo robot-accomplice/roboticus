@@ -8,9 +8,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/channel"
-	"kopos/internal/core"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
 )
 
 // routerChannelSender implements agenttools.ChannelSender over the live router. It is the

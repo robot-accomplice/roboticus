@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
+	agenttools "roboticus/internal/agent/tools"
 )
 
 // TestTurnFileBackups_TwoRequestsInOneSessionPreserveBothVersions reproduces #359:

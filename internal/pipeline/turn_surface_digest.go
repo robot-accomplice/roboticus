@@ -6,7 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // toolSurfaceDigest reduces an installed tool surface to a short digest of the bytes

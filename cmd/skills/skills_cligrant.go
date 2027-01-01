@@ -12,10 +12,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	agentskills "kopos/internal/agent/skills"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/cmd/internal/cmdutil"
+	agentskills "roboticus/internal/agent/skills"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // declaredCLIAllowlist reads the binaries a skill file on disk asks for. It parses the file with the

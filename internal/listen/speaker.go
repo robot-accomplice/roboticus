@@ -15,7 +15,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // SpeakerVoiceprint stores one enrolled speaker's L2-normalized embedding vector

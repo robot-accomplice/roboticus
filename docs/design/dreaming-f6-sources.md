@@ -7,7 +7,7 @@ Issue #32, dreaming plan finding F6, phase 2 item 2, decision B. Status: propose
 Fact extraction reads only the messages of the principal. Mail, web pages and other tool results
 never become facts. Their text reaches memory only as tool-event episodes: the first 150 characters
 of an output. Consolidation does not promote such an episode. It holds the group in
-`memory_review_queue`, and only `kopos memory review` resolves that queue.
+`memory_review_queue`, and only `roboticus memory review` resolves that queue.
 
 Measured on a copy of a live store (2026-12-16):
 

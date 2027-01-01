@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // agentSentinelDefault is the legacy placeholder agent_id that earlier create

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/camera"
-	"kopos/internal/llm"
+	"roboticus/internal/camera"
+	"roboticus/internal/llm"
 )
 
 const testCameraFrame = "jpeg-bytes"

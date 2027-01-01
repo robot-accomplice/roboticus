@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestEffectiveReadOnlyHardCap_Configurable(t *testing.T) {

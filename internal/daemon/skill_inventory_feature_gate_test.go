@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/agent/skills"
-	"kopos/internal/configstate"
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent/skills"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 const gatedSkillFeature = "linear_sync"

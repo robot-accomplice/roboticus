@@ -3,8 +3,8 @@ package pipeline
 import (
 	"strings"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/pipeline/guards"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/pipeline/guards"
 )
 
 func currentTurnToolResults(sess *Session) []guards.ToolResultEntry {

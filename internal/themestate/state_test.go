@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // starshipThemeJSON is tabletop-gm's app-bundled "Starship Bridge" theme. Its id
@@ -14,7 +14,7 @@ const starshipThemeJSON = `{
   "id": "starship",
   "name": "Starship Bridge",
   "description": "Cool blues and holographic cyan",
-  "author": "Kopos Apps",
+  "author": "Roboticus Apps",
   "swatch": "#00b4d8",
   "variables": {"--bg": "#050a12", "--accent": "#00b4d8"}
 }`

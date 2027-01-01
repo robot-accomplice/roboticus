@@ -10,9 +10,9 @@ import (
 	"sort"
 	"strings"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/db"
-	"kopos/internal/pipeline/turntext"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/turntext"
 )
 
 const (

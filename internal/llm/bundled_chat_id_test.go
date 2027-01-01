@@ -3,7 +3,7 @@ package llm
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // The config-repair migration in internal/core heals a stale "bundled-chat/bundled-local" routing

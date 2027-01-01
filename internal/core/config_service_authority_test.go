@@ -42,7 +42,7 @@ func TestConfigAuthority_SurfaceChangeNeedsAnOperatorSurface(t *testing.T) {
 // A raw write replaces the file: a key it leaves out takes its default. Read on top of the old file,
 // a removed [approvals] gate would look unchanged and pass.
 func TestConfigAuthority_RawWriteThatDropsAGateIsAChange(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(path, []byte("[approvals]\ngated_tools = [\"send_mail\"]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestConfigAuthority_RawWriteThatDropsAGateIsAChange(t *testing.T) {
 // change, so a whole-config rewrite (an OAuth token save) must still pass with default options.
 func TestConfigAuthority_RewriteOfALoadedConfigIsNoChange(t *testing.T) {
 	setHome(t, t.TempDir())
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(path, []byte("[security]\nallowed_paths = [\"~/notes\"]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // On 2026-12-05 (turn 4576f425) the system prompt (5285 tokens) and tool definitions (7087) cost

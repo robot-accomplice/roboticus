@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 // TestObserverDispatch_SendsToObservers verifies that post-turn ingest

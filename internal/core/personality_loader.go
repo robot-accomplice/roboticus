@@ -402,8 +402,8 @@ func FormatDirectives(dir DirectivesConfig) string {
 //
 // That table once held spending_threshold and require_confirmation. Nothing enforced them, so an
 // operator who set a spend limit there got no gate (KOP-391). The enforced settings are now
-// approvals.spend_threshold and approvals.require_confirmation in kopos.toml, and FirmwareConfig
-// no longer reads the table. A file written before that keeps the table until kopos update moves
+// approvals.spend_threshold and approvals.require_confirmation in roboticus.toml, and FirmwareConfig
+// no longer reads the table. A file written before that keeps the table until roboticus update moves
 // it, and it still looks configured. A file that is missing or does not parse gives "": the
 // firmware loader reports those itself.
 func FirmwareApprovalsAdvisory(workspaceDir, filename string) string {
@@ -422,7 +422,7 @@ func FirmwareApprovalsAdvisory(workspaceDir, filename string) string {
 		return ""
 	}
 	return fmt.Sprintf("%s has an [approvals] table, which has no effect: set approvals.spend_threshold "+
-		"and approvals.require_confirmation in kopos.toml instead, or run kopos update to move them", filename)
+		"and approvals.require_confirmation in roboticus.toml instead, or run roboticus update to move them", filename)
 }
 
 func checkOnePersonalityFile[T any](workspaceDir, filename, defaultName string) ([]PersonalityKeyFinding, error) {

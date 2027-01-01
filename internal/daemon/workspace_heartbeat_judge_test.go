@@ -10,16 +10,16 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 // The maintenance heartbeat must never call the model to judge workspace files. On the local
 // instance (2026-12-05) it sent the same orphan vault note to the judge every minute: 317 requests,
 // 0 verdicts. Each one timed out at 6 s, and a timeout is not a verdict, so nothing was cached and
 // the next heartbeat sent it again. Every request took the one local model slot from user turns.
-// The judge stays for `kopos mechanic`, which the operator runs by hand.
+// The judge stays for `roboticus mechanic`, which the operator runs by hand.
 func TestHeartbeatWorkspacePassSendsNoModelRequest(t *testing.T) {
 	var requests atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

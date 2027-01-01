@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 // TestLiveValidation_FullPipeline exercises the complete memory lifecycle:

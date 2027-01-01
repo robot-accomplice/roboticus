@@ -34,7 +34,7 @@ func TestSuggestRationale_MeasuredOnlyNoColdStartPriors(t *testing.T) {
 		name:  "openrouter/deepseek-v4",
 		local: false,
 	})
-	if !strings.Contains(unmeasured, "unmeasured") || !strings.Contains(unmeasured, "kopos models exercise openrouter/deepseek-v4") {
+	if !strings.Contains(unmeasured, "unmeasured") || !strings.Contains(unmeasured, "roboticus models exercise openrouter/deepseek-v4") {
 		t.Fatalf("unmeasured rationale = %q, want unmeasured + exercise guidance", unmeasured)
 	}
 	if strings.Contains(strings.ToLower(unmeasured), "prior") {

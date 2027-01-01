@@ -12,7 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // recordingNotifier captures the topics raised, so a test can assert that an operator's dashboard

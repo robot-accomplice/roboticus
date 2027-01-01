@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // toolCallProgressStatus selects the live progress status line for a tool-call step.

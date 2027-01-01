@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // ToolCatalogRankLimit is how many ranked catalog entries get_tool_list returns

@@ -11,16 +11,16 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agency"
-	"kopos/internal/agent"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/camera"
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/plugin"
-	"kopos/internal/pluginstate"
+	"roboticus/internal/agency"
+	"roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/camera"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/plugin"
+	"roboticus/internal/pluginstate"
 )
 
 // vaultScanBootTimeout bounds the synchronous Obsidian vault scan at boot so a

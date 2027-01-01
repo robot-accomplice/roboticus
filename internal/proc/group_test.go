@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/proc"
+	"roboticus/internal/proc"
 )
 
 const grandchildHelperEnv = "GO_PROC_GRANDCHILD_HELPER"

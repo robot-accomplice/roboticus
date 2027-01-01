@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestParseErrorResponseBody_ContextCapacity verifies that provider rejections

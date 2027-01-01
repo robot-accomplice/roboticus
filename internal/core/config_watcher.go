@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"kopos/internal/events"
+	"roboticus/internal/events"
 )
 
 // ConfigWatcher monitors a config file for changes, delegating the full

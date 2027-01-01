@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	hostsampler "kopos/internal/hostresources/sampler"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	hostsampler "roboticus/internal/hostresources/sampler"
+	"roboticus/internal/llm"
 )
 
 // localModelNudgeKey is the once-only runtime_settings flag that records that the

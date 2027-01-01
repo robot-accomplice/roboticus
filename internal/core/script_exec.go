@@ -4,9 +4,9 @@ import (
 	"bufio"
 	"context"
 	"fmt"
-	"kopos/internal/osutil"
-	"kopos/internal/security"
-	"kopos/internal/textutil"
+	"roboticus/internal/osutil"
+	"roboticus/internal/security"
+	"roboticus/internal/textutil"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -88,7 +88,7 @@ func ExecuteScript(ctx context.Context, scriptPath string, args []string, timeou
 	env := buildScriptEnvironment(cfg.BaseEnv, cfg.EnvPassthrough)
 
 	if cfg.Confine || cfg.DenyNetwork {
-		tmp, err := os.MkdirTemp("", "kopos-script-")
+		tmp, err := os.MkdirTemp("", "roboticus-script-")
 		if err != nil {
 			return nil, fmt.Errorf("script confinement: create private TMPDIR: %w", err)
 		}
@@ -272,7 +272,7 @@ func resolveInterpreterAbsolute(name string) (string, error) {
 
 // buildScriptEnvironment is the child allowlist plus the listed passthrough, then the plugin's own
 // settings. A plugin script is third-party code, so it never gets the daemon's whole environment,
-// whatever SandboxEnv says: KOPOS_MASTER_KEY and provider API keys stay in the daemon (KOP-313).
+// whatever SandboxEnv says: ROBOTICUS_MASTER_KEY and provider API keys stay in the daemon (KOP-313).
 func buildScriptEnvironment(base map[string]string, passthrough []string) []string {
 	return appendEnvMap(security.ChildEnv(os.Environ(), passthrough), base)
 }

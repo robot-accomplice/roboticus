@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 // The review queue had no expiry, and items waited from 2026-12-05 with nobody told. An item older
@@ -50,7 +50,7 @@ func TestReviewQueueExpiresOldItemsAndAnnouncesNewOnesOnce(t *testing.T) {
 	if _, announced = p.phaseReviewQueue(ctx, store); announced != 1 || len(notices) != 1 {
 		t.Fatalf("second run: announced %d, notices %d, want 1 and 1", announced, len(notices))
 	}
-	if !strings.Contains(notices[0], "1 memory candidate waits") || !strings.Contains(notices[0], "kopos memory review") {
+	if !strings.Contains(notices[0], "1 memory candidate waits") || !strings.Contains(notices[0], "roboticus memory review") {
 		t.Fatalf("notice does not say how many wait and how to decide: %q", notices[0])
 	}
 	if _, announced = p.phaseReviewQueue(ctx, store); announced != 0 || len(notices) != 1 {

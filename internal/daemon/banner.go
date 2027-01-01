@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
-	buildversion "kopos/internal/version"
+	"roboticus/internal/core"
+	buildversion "roboticus/internal/version"
 )
 
 // ---------------------------------------------------------------------------
@@ -25,7 +25,7 @@ var robotBanner string
 // matches on it to apply the typewriter title treatment, so the art and this
 // constant must change together: art that no longer contains it loses the
 // treatment silently rather than failing.
-const bannerTitle = "K O P O S"
+const bannerTitle = "R O B O T I C U S"
 
 // version is set at build time via -ldflags.
 var version = buildversion.Version
@@ -162,7 +162,7 @@ func bootShutdown() {
 // visibility block immediately before "Ready". The warnings have
 // already been logged at zerolog Warn() level and recorded for the
 // dashboard banner — this step is the *interactive* surface so an
-// operator running `kopos serve` in the foreground sees them
+// operator running `roboticus serve` in the foreground sees them
 // before getting to the prompt.
 //
 // The block is deliberately styled to stand out: it uses

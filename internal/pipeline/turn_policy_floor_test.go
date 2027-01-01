@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/turnpolicy"
-	"kopos/internal/session"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/turnpolicy"
+	"roboticus/internal/session"
 )
 
 // floorTestPruner selects a NON-floor toolset and supplies the mandatory floor,

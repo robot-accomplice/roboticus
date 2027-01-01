@@ -3,16 +3,16 @@ package pipeline
 
 import (
 	"context"
-	"kopos/internal/core"
+	"roboticus/internal/core"
 	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/perception"
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/pipeline/turnpolicy"
-	"kopos/internal/session"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/perception"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/turnpolicy"
+	"roboticus/internal/session"
 )
 
 func TestDeriveTurnEnvelopePolicy_DatasetContinuationKeepsWebReadSurface(t *testing.T) {

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
 )
 
 func TestFormatInferenceFailureDetail_CapturesRouteDeadlineAndError(t *testing.T) {

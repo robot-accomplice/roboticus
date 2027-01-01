@@ -49,7 +49,7 @@ const pageSettle = 1500 * time.Millisecond
 func newBrowser(t *testing.T) context.Context {
 	t.Helper()
 	opts := chromedp.DefaultExecAllocatorOptions[:]
-	if p := os.Getenv("KOPOS_CHROME"); p != "" {
+	if p := os.Getenv("ROBOTICUS_CHROME"); p != "" {
 		opts = append(opts, chromedp.ExecPath(p))
 	}
 	actx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
@@ -58,7 +58,7 @@ func newBrowser(t *testing.T) context.Context {
 	t.Cleanup(func() { cancelTimeout(); cancelCtx(); cancelAlloc() })
 	// Start the browser so the console subscription exists before the first page loads.
 	if err := chromedp.Do(ctx, chromedp.EmulateViewport(1440, 900)); err != nil {
-		t.Fatalf("start Chrome (set KOPOS_CHROME to its binary): %v", err)
+		t.Fatalf("start Chrome (set ROBOTICUS_CHROME to its binary): %v", err)
 	}
 	return ctx
 }

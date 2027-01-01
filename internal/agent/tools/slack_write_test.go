@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/slackapi"
+	"roboticus/internal/slackapi"
 )
 
 type fakeSlackWriter struct {

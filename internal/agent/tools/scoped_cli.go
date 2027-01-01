@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/textutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/textutil"
 )
 
 // scopedCLIMaxOutputBytes caps captured stdout+stderr so a chatty build can't
@@ -104,7 +104,7 @@ func (t *ScopedCLITool) Execute(ctx context.Context, params string, tctx *Contex
 		// declares the binary, or one declares it and no operator granted it.
 		return nil, fmt.Errorf(
 			"scoped_cli: %q is not granted. An enabled skill must declare it in cli_allowlist, "+
-				"and an operator must run `kopos skills grant-cli <SKILL> %s`", binary, binary)
+				"and an operator must run `roboticus skills grant-cli <SKILL> %s`", binary, binary)
 	}
 
 	timeout := scopedCLIDefaultTimeoutSeconds

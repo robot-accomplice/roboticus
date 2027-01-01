@@ -6,8 +6,8 @@ import (
 	"context"
 	"strings"
 
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/pipeline/turntext"
 )
 
 // scaffoldFilter names one class of framework scaffolding a model can echo back

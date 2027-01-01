@@ -11,18 +11,18 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/viper"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 // TestRenameAgent_UpdatesConfigAndAllPersonalityFiles verifies KOP-389:
-// `kopos agent rename <name>` updates kopos.toml and all four personality files
+// `roboticus agent rename <name>` updates roboticus.toml and all four personality files
 // cleanly, passes strict personality validation, and prints restart guidance.
 func TestRenameAgent_UpdatesConfigAndAllPersonalityFiles(t *testing.T) {
 	dir := t.TempDir()
 	testutil.SetHome(t, dir)
-	cfgPath := filepath.Join(dir, "kopos.toml")
+	cfgPath := filepath.Join(dir, "roboticus.toml")
 	wsDir := filepath.Join(dir, "workspace")
 	if err := os.MkdirAll(wsDir, 0o755); err != nil {
 		t.Fatalf("mkdir workspace: %v", err)
@@ -60,7 +60,7 @@ func TestRenameAgent_UpdatesConfigAndAllPersonalityFiles(t *testing.T) {
 		core.SetConfigFilePathOverride(prev)
 		viper.Reset()
 	})
-	t.Setenv("KOPOS_CONFIG", cfgPath)
+	t.Setenv("ROBOTICUS_CONFIG", cfgPath)
 
 	var out bytes.Buffer
 	if err := renameAgent(context.Background(), "Duncan Idaho", &out); err != nil {

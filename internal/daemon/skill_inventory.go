@@ -11,10 +11,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent/skills"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/pipeline"
+	"roboticus/internal/agent/skills"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline"
 )
 
 // skillInventory owns the live skill truth for the daemon. Files provide the

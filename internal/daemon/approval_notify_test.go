@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/agent/tools"
-	"kopos/internal/channel"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/channel"
 )
 
 // fakeAdapter stands in for a registered channel. Only its name is read.

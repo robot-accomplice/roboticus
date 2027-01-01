@@ -23,14 +23,14 @@ func TestVerifyChecksum_MatchAndMismatch(t *testing.T) {
 
 func TestParseChecksumFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "SHA256SUMS.txt")
-	if err := os.WriteFile(path, []byte("abc123  kopos\n\ndef456 other\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("abc123  roboticus\n\ndef456 other\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	m, err := ParseChecksumFile(path)
 	if err != nil {
 		t.Fatalf("ParseChecksumFile: %v", err)
 	}
-	if m["kopos"] != "abc123" || m["other"] != "def456" {
+	if m["roboticus"] != "abc123" || m["other"] != "def456" {
 		t.Errorf("parsed = %v", m)
 	}
 }

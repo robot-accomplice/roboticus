@@ -5,10 +5,10 @@ import (
 	"context"
 	"time"
 
-	"kopos/internal/api/routes"
-	"kopos/internal/core"
-	"kopos/internal/cronstate"
-	"kopos/internal/pipeline"
+	"roboticus/internal/api/routes"
+	"roboticus/internal/core"
+	"roboticus/internal/cronstate"
+	"roboticus/internal/pipeline"
 )
 
 // controlSurfaceAuthority is what the dashboard's control channel is worth: the same authority

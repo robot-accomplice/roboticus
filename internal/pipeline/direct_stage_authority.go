@@ -3,10 +3,10 @@ package pipeline
 import (
 	"context"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/pipeline/directturn"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/directturn"
 )
 
 // directStage pairs a short-circuit stage with the effect risk it actually performs.

@@ -13,7 +13,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 
 	_ "modernc.org/sqlite"
 )
@@ -65,7 +65,7 @@ func (s *Store) OnSessionArchived(fn func(ctx context.Context, sessionID string)
 // leave a freshly-created SQLite file at 0644 — world-readable by any
 // other user account or process on the host. Open() explicitly tightens
 // the file mode to 0600 (and the parent directory to 0700 if it sits
-// inside a kopos-owned tree) on every call. The chmod is best-effort:
+// inside a roboticus-owned tree) on every call. The chmod is best-effort:
 // if the file is owned by another user (e.g., it was created under sudo
 // in a previous session) the chmod will fail with EPERM. We log a
 // warning rather than failing the open so the daemon can boot and the
@@ -164,9 +164,9 @@ func Open(dbPath string) (*Store, error) {
 
 	// Audit trail: distinguish "opened existing DB" from "created new
 	// DB on disk." The latter is the silent-default-creation pattern
-	// that produced the v1.0.5 rogue-kopos.db report — when an
+	// that produced the v1.0.5 rogue-roboticus.db report — when an
 	// invocation fell through to defaults and materialized a fresh
-	// SQLite file at ~/.kopos/kopos.db without anyone asking.
+	// SQLite file at ~/.roboticus/roboticus.db without anyone asking.
 	// We surface the warning in three places: zerolog Warn (post-hoc
 	// triage), the system-warnings collector (dashboard banner + boot
 	// prompt), and stderr (the operator running the command sees it).
@@ -177,8 +177,8 @@ func Open(dbPath string) (*Store, error) {
 		core.AddSystemWarning(core.SystemWarning{
 			Code:     core.WarningCodeDatabaseCreatedAtPath,
 			Title:    "New database created on disk",
-			Detail:   "A new SQLite database was just created at " + dbPath + ". If this isn't the database you expected this invocation to use, the most common cause is a missing or unloaded config file (the daemon falls back to defaults that point at ~/.kopos/kopos.db).",
-			Remedy:   "Verify ~/.kopos/kopos.toml exists and sets [database] path = correctly. If you were running under sudo or a wrapper script, check that HOME / KOPOS_CONFIG propagated to the daemon process.",
+			Detail:   "A new SQLite database was just created at " + dbPath + ". If this isn't the database you expected this invocation to use, the most common cause is a missing or unloaded config file (the daemon falls back to defaults that point at ~/.roboticus/roboticus.db).",
+			Remedy:   "Verify ~/.roboticus/roboticus.toml exists and sets [database] path = correctly. If you were running under sudo or a wrapper script, check that HOME / ROBOTICUS_CONFIG propagated to the daemon process.",
 			Severity: core.SystemWarningSeverityHigh,
 		})
 	} else {

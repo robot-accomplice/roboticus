@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // Six TestPipeline_Run_Verifier* tests lived here. Each one asserted that the verifier

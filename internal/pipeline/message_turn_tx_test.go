@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // KOP-435. Stage 5 stores the operator message and opens its turn in one

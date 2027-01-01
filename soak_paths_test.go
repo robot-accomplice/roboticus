@@ -62,7 +62,7 @@ func TestSoakScriptsDoNotWriteToTmp(t *testing.T) {
 	}
 	for _, v := range violations {
 		t.Errorf("soak runner writes to a disposable location: %s\n"+
-			"    Use the home-rooted work dir (SOAK_WORK_DIR, default ~/kopos-tests/work). "+
+			"    Use the home-rooted work dir (SOAK_WORK_DIR, default ~/roboticus-tests/work). "+
 			"Evidence for a release gate must not live where the OS can reclaim it.", v)
 	}
 }

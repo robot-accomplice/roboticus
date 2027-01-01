@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/api/routes"
-	"kopos/internal/keystore"
+	"roboticus/internal/api/routes"
+	"roboticus/internal/keystore"
 )
 
 // The dashboard's "Unlock keystore" button trusts this answer. When the keystore failed to open at
@@ -17,7 +17,7 @@ import (
 // operator the opposite and hides why. Both adapters must report the real lock state (Rust's
 // keystore_unlock checks is_unlocked() and returns 409 when it stays locked).
 func TestKeystoreUnlock_ReportsRealLockState(t *testing.T) {
-	t.Setenv("KOPOS_MASTER_KEY", "")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "")
 	tmp := t.TempDir()
 	locked, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(tmp, "locked.enc")})
 	if err != nil {

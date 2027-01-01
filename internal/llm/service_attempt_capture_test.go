@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // KOP-380 capture defects. The per-turn request_messages_json summary field was set by the pipeline

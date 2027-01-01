@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 func newListenTestServer(t *testing.T, cfg ServerConfig) *http.Server {

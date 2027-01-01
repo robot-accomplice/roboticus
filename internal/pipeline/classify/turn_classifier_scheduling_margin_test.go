@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // classifierWithFixedTurn returns a classifier whose centroids are set by hand and whose embedder

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestPriorFailedSourceCount_MatchesNormalizedWebSource(t *testing.T) {

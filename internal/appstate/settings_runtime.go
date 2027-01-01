@@ -6,9 +6,9 @@ import (
 	"io/fs"
 	"path/filepath"
 
-	"kopos/internal/configstate"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // InstalledManifestName is the file install keeps in the profile dir so the daemon and CLI can read the

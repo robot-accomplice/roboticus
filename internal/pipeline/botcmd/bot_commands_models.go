@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/session"
+	"roboticus/internal/core"
+	"roboticus/internal/session"
 )
 
 
@@ -37,7 +37,7 @@ func (h *BotCommandHandler) cmdModel(_ context.Context, args string, s *session.
 	return &Reply{
 		SessionID: s.ID,
 		Content: "The model cannot be changed from chat. Change models.primary in Settings, or run " +
-			"`kopos config set models.primary <provider/model>`.",
+			"`roboticus config set models.primary <provider/model>`.",
 	}, nil
 }
 

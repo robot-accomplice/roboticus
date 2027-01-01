@@ -12,11 +12,11 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agency"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/pipeline"
-	"kopos/internal/pipeline/botcmd"
+	"roboticus/internal/agency"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/pipeline/botcmd"
 )
 
 // agencyConfirmRefusedOutcome marks a confirmed decision that the current policy no longer runs.

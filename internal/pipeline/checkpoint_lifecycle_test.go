@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/pipeline/turnsettings"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/turnsettings"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 func TestMaybeCheckpoint_UsesRepositoryShape(t *testing.T) {

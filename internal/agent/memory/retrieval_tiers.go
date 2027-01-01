@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // semanticAuthority returns the (is_canonical, authority_score) pair for a

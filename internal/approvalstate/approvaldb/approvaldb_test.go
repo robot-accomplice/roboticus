@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/approvalstate"
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/approvalstate"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // The pending projection feeds the operator queue. A field the adapter drops is a field the

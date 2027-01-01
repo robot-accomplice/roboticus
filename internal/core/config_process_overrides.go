@@ -14,8 +14,8 @@ import (
 
 // Process config overrides (KOP-437).
 //
-// The CLI root reads env variables and command-line flags (KOPOS_API_KEY, --port, --bind,
-// and any KOPOS_<KEY> viper resolves) on top of the config file. Those values are facts of
+// The CLI root reads env variables and command-line flags (ROBOTICUS_API_KEY, --port, --bind,
+// and any ROBOTICUS_<KEY> viper resolves) on top of the config file. Those values are facts of
 // the running process, not of the file. The boot path used to apply them through viper only,
 // so the first hot reload re-parsed the file alone and dropped them.
 //

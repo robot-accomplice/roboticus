@@ -3,9 +3,9 @@ package daemon
 import (
 	"context"
 
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 
 	"github.com/rs/zerolog/log"
 )

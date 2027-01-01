@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/agency"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/agency"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // DecideRuleProposalTool lets the operator confirm or decline a pending standing agency-rule

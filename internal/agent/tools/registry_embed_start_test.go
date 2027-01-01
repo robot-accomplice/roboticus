@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // sidecarDim is the nomic-embed vector width the bundled sidecar returns.

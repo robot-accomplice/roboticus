@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestProactiveMemory_SurfacesSignalNotRawVolume proves the executive-entry

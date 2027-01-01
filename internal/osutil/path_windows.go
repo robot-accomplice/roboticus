@@ -35,8 +35,9 @@ func dosPathForms(p string) []string {
 	add(expandPath(p, windows.GetLongPathName))
 	// Every ancestor prefix in turn, with the remainder kept as spelled. The volume root is never
 	// a prefix worth converting, and a conversion that changes nothing dedups to p itself.
-	for i := len(filepath.VolumeName(p)) + 1; i < len(p); i++ {
-		if p[i] != '\\' && p[i] != '/' {
+	volMin := len(filepath.VolumeName(p)) + 1
+	for i, r := range p {
+		if i < volMin || (r != '\\' && r != '/') {
 			continue
 		}
 		prefix, rest := p[:i], p[i:]

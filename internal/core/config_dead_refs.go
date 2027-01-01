@@ -179,7 +179,7 @@ func providerConfigDriftFor(cfg Config) []ProviderDriftFinding {
 				Field:    "url",
 				Current:  cur.URL,
 				Bundled:  def.URL,
-				Reason:   "endpoint URL differs from bundled default; verify with `kopos models check --live` that it can serve your key",
+				Reason:   "endpoint URL differs from bundled default; verify with `roboticus models check --live` that it can serve your key",
 			})
 		}
 		if curChatPath := strings.TrimSpace(cur.ChatPath); curChatPath != "" && strings.TrimSpace(def.ChatPath) != "" && curChatPath != strings.TrimSpace(def.ChatPath) {
@@ -188,7 +188,7 @@ func providerConfigDriftFor(cfg Config) []ProviderDriftFinding {
 				Field:    "chat_path",
 				Current:  curChatPath,
 				Bundled:  strings.TrimSpace(def.ChatPath),
-				Reason:   "chat endpoint path differs from bundled default; verify with `kopos models check --live`",
+				Reason:   "chat endpoint path differs from bundled default; verify with `roboticus models check --live`",
 			})
 		}
 		if curFormat := strings.TrimSpace(cur.Format); curFormat != "" && strings.TrimSpace(def.Format) != "" && !strings.EqualFold(curFormat, strings.TrimSpace(def.Format)) {

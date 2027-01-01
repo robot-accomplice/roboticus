@@ -3,8 +3,8 @@ package memory
 import (
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // WHY. C4 is meant to favour a row that both legs find. With equal weights, the first row of both

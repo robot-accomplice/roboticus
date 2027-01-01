@@ -1,12 +1,12 @@
 package pipeline
 
 import (
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/perception"
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/pipeline/turnpolicy"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/perception"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/turnpolicy"
 	"testing"
 )
 

@@ -3,7 +3,7 @@ package channel
 import (
 	"testing"
 
-	"kopos/internal/mail"
+	"roboticus/internal/mail"
 )
 
 func TestCombineSenderAuth(t *testing.T) {

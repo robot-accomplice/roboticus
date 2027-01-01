@@ -3,7 +3,7 @@ package daemon
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // sandbox.confine_bash is inverted on its way to the loop (BashUnconfined), so the one place a

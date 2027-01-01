@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestStopReadOnlyExploration_ReportsTriggerCounterForEachGuard(t *testing.T) {

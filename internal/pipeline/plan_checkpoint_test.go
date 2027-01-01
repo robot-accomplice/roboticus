@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	agentmemory "kopos/internal/agent/memory"
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	agentmemory "roboticus/internal/agent/memory"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 func TestDiffPlanSubgoals_AddsAndRemoves(t *testing.T) {

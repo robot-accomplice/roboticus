@@ -1,11 +1,11 @@
-# Kopos Release Ceremony
+# Roboticus Release Ceremony
 
 **Runbook (step order):** [docs/testing/release-procedure.md](testing/release-procedure.md) — follow that document for the exact sequence. **This file** explains objectives, invariants, and why the control plane is shaped the way it is.
 
 ---
 
-This document defines the mature release ceremony required before Kopos can
-replace Kopos in production.
+This document defines the mature release ceremony required before Roboticus can
+replace Roboticus in production.
 
 It covers:
 
@@ -27,7 +27,7 @@ Rust-to-Go cutover release.
 
 ## Release Objectives
 
-Every Kopos release must guarantee all of the following:
+Every Roboticus release must guarantee all of the following:
 
 1. The shipped binaries match the version being announced.
 2. Release assets are complete across all required platforms.
@@ -38,13 +38,13 @@ Every Kopos release must guarantee all of the following:
 
 ## Historical Constraint
 
-Kopos historically treated the release ceremony as a multi-repo workflow:
+Roboticus historically treated the release ceremony as a multi-repo workflow:
 
 - source repo publishes release artifacts and checksums
 - `roboticus.ai` syncs registry/docs/changelog/metrics from the tagged source
 - the site deploy is the public distribution and documentation surface
 
-Kopos must preserve that operational maturity.
+Roboticus must preserve that operational maturity.
 
 ## Release Control Plane Invariant
 
@@ -84,15 +84,15 @@ an operational footnote.
 
 For the Rust-to-Go transition release, the public operator contract remains:
 
-- binary name: `kopos`
+- binary name: `roboticus`
 - canonical website: `https://roboticus.ai`
 - install entrypoints:
   - `https://roboticus.ai/install.sh`
   - `https://roboticus.ai/install.ps1`
 - operator update flows:
-  - `kopos update all`
-  - `kopos upgrade all`
-  - `kopos update binary`
+  - `roboticus update all`
+  - `roboticus upgrade all`
+  - `roboticus update binary`
 
 If any of these change, the change must be explicitly versioned, documented,
 and migration-assisted. They may not drift accidentally during the cutover.
@@ -179,8 +179,8 @@ Release automation must also verify, on the live published release object:
 
 For the transition release, the artifact set must support both:
 
-- Kopos repository provenance
-- Kopos-compatible consumer expectations
+- Roboticus repository provenance
+- Roboticus-compatible consumer expectations
 
 That means the release process must explicitly validate:
 
@@ -232,9 +232,9 @@ Immediately after release:
 
 1. Run a fresh install from `roboticus.ai/install.sh`.
 2. Run a Windows install from `roboticus.ai/install.ps1`.
-3. Run `kopos update check`.
-4. Run `kopos update all --yes`.
-5. Run `kopos upgrade all --yes`.
+3. Run `roboticus update check`.
+4. Run `roboticus update all --yes`.
+5. Run `roboticus upgrade all --yes`.
 6. Verify daemon restart and health after update.
 7. Verify registry/provider/skill content remains intact.
 8. Verify the site release-sync run and production deploy both succeeded.

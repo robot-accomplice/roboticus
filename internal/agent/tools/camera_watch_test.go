@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/camera"
+	"roboticus/internal/camera"
 )
 
 type watchTestProvider struct{}

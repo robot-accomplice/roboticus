@@ -3,8 +3,8 @@ package agent
 import (
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
 )
 
 // TestOperationWebActuate_RequiredToolChoiceAndProof encodes the KOP-83 contract:

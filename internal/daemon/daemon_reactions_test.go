@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestInferReplyEmotion_ClassifiesOutcomesDeterministically(t *testing.T) {

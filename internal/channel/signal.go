@@ -11,8 +11,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/httpx"
-	"kopos/internal/ratelimit"
+	"roboticus/internal/httpx"
+	"roboticus/internal/ratelimit"
 )
 
 // SignalConfig holds Signal adapter configuration.
@@ -25,7 +25,7 @@ type SignalConfig struct {
 }
 
 // SignalAdapter implements Adapter for Signal via signal-cli JSON-RPC daemon.
-// Fixes kopos bugs: bounded channel (not unbounded VecDeque), rate limiting,
+// Fixes roboticus bugs: bounded channel (not unbounded VecDeque), rate limiting,
 // no std::sync::Mutex in async context.
 type SignalAdapter struct {
 	cfg     SignalConfig

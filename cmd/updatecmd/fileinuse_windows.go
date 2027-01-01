@@ -9,7 +9,7 @@ import (
 )
 
 // Windows error numbers for a file held open by another process. These are the
-// transient, retryable locks a running Kopos daemon (or its embedder/voice
+// transient, retryable locks a running Roboticus daemon (or its embedder/voice
 // sidecar) imposes on the binaries an upgrade tries to replace — Windows, unlike
 // Unix, cannot overwrite or delete a file that is currently open.
 const (
@@ -20,7 +20,7 @@ const (
 
 // isFileInUseErr reports whether err is a transient Windows file-lock (the target is
 // held open by another process) rather than a genuinely broken artifact. Retryable
-// after stopping Kopos.
+// after stopping Roboticus.
 func isFileInUseErr(err error) bool {
 	if err == nil {
 		return false

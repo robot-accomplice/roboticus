@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestPipelineLLMCaller_BackgroundChannelsYieldToUserTurns(t *testing.T) {

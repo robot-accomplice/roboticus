@@ -1,7 +1,7 @@
 package pipeline
 
 import (
-	"kopos/internal/pipeline/classify"
+	"roboticus/internal/pipeline/classify"
 	"strings"
 	"testing"
 )
@@ -402,7 +402,7 @@ func TestContextualizeShortFollowup_IMeantVaultWriteCorrectionIncludesOriginalTa
 
 func TestContextualizeShortFollowup_RetryExplicitPathPreservesBlockedWrite(t *testing.T) {
 	sess := newTestSession("s-retry-path")
-	sess.AddUserMessage("Draft a short Markdown interview prep note about Acme and agent workflows under /private/kopos-soak-denied-vault.")
+	sess.AddUserMessage("Draft a short Markdown interview prep note about Acme and agent workflows under /private/roboticus-soak-denied-vault.")
 	sess.AddAssistantMessage("I could not complete the requested artifact write. No file or note has been verified as written. If you want me to retry, keep the same document request and provide or confirm the exact path; I should only report success after the write is verified.", nil)
 
 	expanded, correction := ContextualizeShortFollowup(sess, "please retry using the explicit path of /Users/operator/Desktop/My Vault")

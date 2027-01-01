@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/agent/tools"
+	"roboticus/internal/agent/tools"
 )
 
 // The policy and the tool sandbox must agree about the workspace.
@@ -52,7 +52,7 @@ func TestPathProtection_WorkspaceGrantDoesNotLeak(t *testing.T) {
 	// Not t.TempDir(): on Linux it is under /tmp, which workspace_only mode always allows, so
 	// a sibling there is allowed by the /tmp rule and the test proves nothing about the grant.
 	// The rule only compares strings, so the root need not exist.
-	parent := "/kopos-policy-test"
+	parent := "/roboticus-policy-test"
 	ws := parent + "/ws"
 	engine := NewEngine(Config{WorkspaceOnly: true, Workspace: ws})
 	var rule *pathProtectionRule

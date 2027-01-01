@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"kopos/internal/core"
+	"roboticus/internal/core"
 	"net/http"
 	"strings"
 )

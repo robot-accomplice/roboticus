@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // Held-out, lexically-distinct-from-exemplars turns. Calibrates the REQUIRES_TOOL
@@ -298,17 +298,17 @@ var turnDiscussionHeldOut = []string{
 	"Name one way a too-large reflection block could make this problem worse.",
 	"What would a good outcome look like for continuity-under-interruption?",
 	"Return briefly to continuity-under-interruption and restate the narrowed hypothesis.",
-	"I want to think broadly about technical debt in Kopos. Give me three candidate focus areas in one short paragraph.",
+	"I want to think broadly about technical debt in Roboticus. Give me three candidate focus areas in one short paragraph.",
 	"For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
 }
 
-// sidecarEmbeddingClient is the bundled embedder the product ships, on KOPOS_EMBEDDER_PORT (as
-// `kopos models embedder-check --hold` provides it), not an Ollama the product does not depend on.
+// sidecarEmbeddingClient is the bundled embedder the product ships, on ROBOTICUS_EMBEDDER_PORT (as
+// `roboticus models embedder-check --hold` provides it), not an Ollama the product does not depend on.
 func sidecarEmbeddingClient(t *testing.T, ctx context.Context) *llm.EmbeddingClient {
 	t.Helper()
 	ec := llm.NewEmbeddingClient(llm.SidecarProvider(llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)))
 	if err := llm.ValidateSidecarEmbeddings(ctx, ec); err != nil {
-		t.Skipf("bundled embedder unreachable (%v); run under `kopos models embedder-check --hold --`", err)
+		t.Skipf("bundled embedder unreachable (%v); run under `roboticus models embedder-check --hold --`", err)
 	}
 	return ec
 }

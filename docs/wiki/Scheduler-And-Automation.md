@@ -1,6 +1,6 @@
 # Scheduler And Automation
 
-Kopos scheduled work is runtime-owned. The scheduler decides when durable
+Roboticus scheduled work is runtime-owned. The scheduler decides when durable
 jobs are due, executes them through the normal runtime path, and records
 evidence. The dashboard, CLI, TUI, and external integrations are control
 surfaces; they do not own scheduler business logic.
@@ -37,12 +37,12 @@ Missed work should be handled by the runtime scheduler service. Dashboard
 controls and CLI commands should call the same scheduler execution path instead
 of reimplementing job logic.
 
-When Kopos catches up a job or runs a job manually, the result should be
+When Roboticus catches up a job or runs a job manually, the result should be
 distinguishable from the original scheduled run in logs and evidence.
 
 ## Dashboard Controls
 
-The dashboard must not call Kopos REST APIs for its own scheduler controls.
+The dashboard must not call Roboticus REST APIs for its own scheduler controls.
 Internal dashboard controls use runtime websocket/control seams. Public REST
 routes exist for external integration clients only.
 

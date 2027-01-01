@@ -5,12 +5,12 @@ package daemon
 import (
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/slackapi"
+	"roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/slackapi"
 )
 
 // registerSlackTools registers the Slack read and write tools for the configured mode. The token is the

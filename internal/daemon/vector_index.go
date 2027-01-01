@@ -7,9 +7,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/db/vecstore"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/db/vecstore"
 )
 
 // openVectorIndex opens the memory vector index (internal/db/vecstore) in the instance directory,

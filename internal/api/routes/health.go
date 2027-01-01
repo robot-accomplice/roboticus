@@ -12,10 +12,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	buildversion "kopos/internal/version"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	buildversion "roboticus/internal/version"
 )
 
 // healthStoreProbeTimeout bounds the store readiness probe inside /api/health. Short on purpose:
@@ -40,7 +40,7 @@ func Health(store *db.Store, llmSvc *llm.Service, cfg ...*core.Config) http.Hand
 			}
 		}
 
-		agentName := "kopos"
+		agentName := "roboticus"
 		if len(cfg) > 0 && cfg[0] != nil && cfg[0].Agent.Name != "" {
 			agentName = cfg[0].Agent.Name
 		}
@@ -107,9 +107,9 @@ func Health(store *db.Store, llmSvc *llm.Service, cfg ...*core.Config) http.Hand
 func AgentCard() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		card := map[string]any{
-			"name":        "kopos",
+			"name":        "roboticus",
 			"description": "Autonomous AI agent runtime",
-			"url":         "https://github.com/kopos",
+			"url":         "https://github.com/roboticus",
 			"version":     buildversion.Version,
 			"capabilities": []string{
 				"chat",

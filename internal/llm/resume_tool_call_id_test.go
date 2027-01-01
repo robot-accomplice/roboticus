@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"kopos/internal/agent"
-	"kopos/internal/llm"
+	"roboticus/internal/agent"
+	"roboticus/internal/llm"
 )
 
 // TestOutboundRequest_NeverCarriesResumeToolCallID pins a property of the async-approval resume

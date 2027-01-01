@@ -2,12 +2,12 @@
 package turnpolicy
 
 import (
-	"kopos/internal/core"
+	"roboticus/internal/core"
 	"testing"
 
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/perception"
-	"kopos/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/perception"
+	"roboticus/internal/pipeline/tasksynth"
 )
 
 func TestDeriveTurnEnvelopePolicy_SchedulingTurnUsesFocusedSchedulingEnvelope(t *testing.T) {
@@ -98,7 +98,7 @@ func TestDeriveTurnEnvelopePolicy_PathProjectListingUsesFocusedInspectionEnvelop
 }
 
 func TestDeriveTurnEnvelopePolicy_ComplexRepoArchitectureReviewUsesFocusedInspectionEnvelope(t *testing.T) {
-	prompt := "Please review all of the subdirectories associated with the project at ~/code/kopos and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation."
+	prompt := "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation."
 	synthesis := tasksynth.SynthesizeTaskState(prompt, 1, nil)
 	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 

@@ -4,8 +4,8 @@ import (
 	"errors"
 	"fmt"
 
-	"kopos/internal/channel"
-	"kopos/internal/schedule"
+	"roboticus/internal/channel"
+	"roboticus/internal/schedule"
 )
 
 // silentRunInstruction tells a silent job's agent how to say "nothing to report" so the daemon can

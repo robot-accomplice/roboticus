@@ -7,7 +7,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent/skills"
+	"roboticus/internal/agent/skills"
 )
 
 // SkillFeatureGate reports which required settings of an app feature are unset.
@@ -62,6 +62,6 @@ func (i *skillInventory) featureBlock(ctx context.Context, skill *skills.Skill) 
 	sort.Strings(missing)
 	log.Warn().Str("skill", skill.Name()).Str("feature", feature).
 		Strs("missing_settings", missing).
-		Msg("skill not loaded: required settings are unset (run `kopos setup`)")
+		Msg("skill not loaded: required settings are unset (run `roboticus setup`)")
 	return missing, true
 }

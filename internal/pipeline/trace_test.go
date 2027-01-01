@@ -3,9 +3,9 @@ package pipeline
 import (
 	"testing"
 
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/session"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/session"
 )
 
 func TestAnnotateSelectedToolSurfaceForRCA_OverridesSyntheticRoutingToolCount(t *testing.T) {

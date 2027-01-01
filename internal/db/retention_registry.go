@@ -177,6 +177,8 @@ var retentionClassification = map[string]retentionClass{
 	"agency_rule_proposals":      {retentionUserDecided, "conversational agency-rule proposals extracted from principal messages awaiting explicit confirmation (Dreaming Phase 3 item 5); authority trail"},
 	"agency_rule_extraction_log": {retentionStaticExempt, "per-message watermark log of Dreaming Phase 3 item 5 conversational rule extraction; lean status rows with no bulky payloads"},
 	"agency_outreach":            {retentionUserDecided, "unasked messages the agent sent the operator with its own proposals, and the ones it held back, with the reason (Dreaming Phase 3 item 3); audit trail"},
+	"commitments":                {retentionStaticExempt, "live commitment ledger tracking operator and agent commitments; bounded by operator commitments, never pruned by age"},
+	"agency_initiative_events":   {retentionUserDecided, "proactive initiative RCA event log recording trigger, scoring, and outcome; audit trail"},
 	"agency_bounds":              {retentionStaticExempt, "operator-defined agency policy bounds from the Decision C scenario questionnaire; bounded by scenario cardinality, never pruned by age"},
 	"seed_pack_loans":            {retentionStaticExempt, "audit trail of expert seed packs lent to and withdrawn from this instance (Scenario S3); bounded by operator actions, never pruned by age"},
 	"seed_pack_entries":          {retentionStaticExempt, "row-level provenance mapping each lent seed pack entry to its target memory row so withdraw touches only pack-owned rows; bounded by operator actions"},

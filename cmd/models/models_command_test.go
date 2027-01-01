@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/modelbench"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/modelbench"
 )
 
 func TestModelsListCmd_NoLocalScorecardDoesNotRequireAPI(t *testing.T) {
@@ -192,7 +192,7 @@ func TestRenderMediaBenchmarkReportShowsAllFamiliesAndEvidence(t *testing.T) {
 		"camera",
 		"video",
 		"end_to_end_media_turn",
-		"kopos media benchmark fixture transcript",
+		"roboticus media benchmark fixture transcript",
 		"fixture/vision",
 	} {
 		if !strings.Contains(got, want) {

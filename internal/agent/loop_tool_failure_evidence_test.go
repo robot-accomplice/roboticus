@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // A FAILED tool call must record what it was asked to do and why it refused.
@@ -67,7 +67,7 @@ func TestRecordToolExecution_FailureCarriesArgsAndReason(t *testing.T) {
 	(&Loop{}).recordToolExecution(ctx, ToolExecutionRecord{
 		ToolCallID: "call-1",
 		ToolName:   "write_file",
-		Input:      `{"path":"/Users/jon/.kopos/workspace/Desktop/RLDecode.go","content":"package main"}`,
+		Input:      `{"path":"/Users/jon/.roboticus/workspace/Desktop/RLDecode.go","content":"package main"}`,
 		Output:     "absolute paths must be in allowed_paths list",
 		Status:     "error",
 		DurationMs: 1,

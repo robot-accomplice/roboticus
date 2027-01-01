@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/redact"
+	"roboticus/internal/redact"
 )
 
 // TestRedactCookieValues is the regression guard for the get_cookies redaction gap (QA-1): the CDP

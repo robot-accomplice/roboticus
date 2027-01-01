@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"testing"
 
-	agentmemory "kopos/internal/agent/memory"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/posturn"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	agentmemory "roboticus/internal/agent/memory"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/posturn"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 // --- End-to-end wiring ------------------------------------------------------

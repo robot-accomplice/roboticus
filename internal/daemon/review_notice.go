@@ -8,8 +8,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/channel"
-	"kopos/internal/pipeline"
+	"roboticus/internal/channel"
+	"roboticus/internal/pipeline"
 )
 
 // reviewNotice tells every reachable operator, once, that memory candidates wait for review. Idle

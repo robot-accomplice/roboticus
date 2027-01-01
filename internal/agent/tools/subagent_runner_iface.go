@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ErrSubagentSuspended is returned when an isolated child subagent hits an async approval gate

@@ -6,7 +6,7 @@ import (
 )
 
 // The Overview first-run checklist marks a step done only from live server state, so it stays
-// true when the operator sets Kopos up from the CLI or a config file. Each step must read the
+// true when the operator sets Roboticus up from the CLI or a config file. Each step must read the
 // exact field the server emits; those fields are pinned on the server side by
 // statusview.TestReadAgentStatus_ReportsChatRouteConfigured (chat_route_configured), BuildSessionsPayload
 // (turn_count) and the channelstate tests (status "configured").

@@ -57,7 +57,7 @@ func TestWindowsSidecarDrillScriptProducesEvidenceBundle(t *testing.T) {
 			t.Fatalf("Windows sidecar drill missing marker %q", marker)
 		}
 	}
-	if strings.Contains(text, "Get-Command kopos") {
-		t.Fatalf("Windows sidecar drill must not fall back to an ambient kopos binary")
+	if strings.Contains(text, "Get-Command roboticus") {
+		t.Fatalf("Windows sidecar drill must not fall back to an ambient roboticus binary")
 	}
 }

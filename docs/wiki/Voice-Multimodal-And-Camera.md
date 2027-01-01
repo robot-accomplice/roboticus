@@ -1,6 +1,6 @@
 # Voice, Multimodal, And Camera
 
-Kopos tracks voice, multimodal input, and optional camera use as shared
+Roboticus tracks voice, multimodal input, and optional camera use as shared
 runtime capabilities. These features are not meant to be one-off web UI
 shortcuts.
 
@@ -13,7 +13,7 @@ audio after the normal response exists.
 The first local speech-to-text candidate is `whisper.cpp`, behind a pluggable
 runtime interface. It is not the only possible STT backend.
 
-whisper.cpp can run two ways. The original is exec-per-call: Kopos runs the
+whisper.cpp can run two ways. The original is exec-per-call: Roboticus runs the
 operator's own `whisper-cli` binary once per audio clip, using
 `voice.whisper_path` and `voice.whisper_model_path`. The second is the **bundled
 whisper sidecar**, described next, which is a daemon-owned long-running
@@ -23,9 +23,9 @@ operator-installed binary or model.
 ### Bundled whisper sidecar
 
 Turn it on with `voice.whisper_sidecar_enable = true` (it also requires
-`voice.enabled = true`; `kopos config validate` rejects the combination
+`voice.enabled = true`; `roboticus config validate` rejects the combination
 otherwise). The daemon then provisions a SHA-pinned ggml model, launches
-`whisper-server`, and fronts it with a loopback endpoint that Kopos owns.
+`whisper-server`, and fronts it with a loopback endpoint that Roboticus owns.
 
 The model is pinned by the same fail-closed fields the chat GGUF uses:
 `whisper_sidecar_repo`, `whisper_sidecar_revision` (or `whisper_sidecar_url`),
@@ -44,18 +44,18 @@ Two things to know before enabling it:
   cannot run - the binary is missing, the model failed to provision, the
   endpoint is not serving, or it attests a different artifact - transcription
   REFUSES rather than quietly switching to the exec-per-call binary or to a
-  cloud backend. `kopos mechanic` reports the reason and states that nothing
+  cloud backend. `roboticus mechanic` reports the reason and states that nothing
   takes over.
 - **Platform support.** whisper.cpp publishes prebuilt `whisper-server` binaries
   for Linux (x64, arm64) and Windows x64 only, so the release ships a
-  `kopos-whisper-*` asset for exactly those platforms and `kopos
+  `roboticus-whisper-*` asset for exactly those platforms and `roboticus
   upgrade` installs it. On macOS there is no upstream binary to package, so
-  `kopos config validate` refuses `whisper_sidecar_enable` unless you have
+  `roboticus config validate` refuses `whisper_sidecar_enable` unless you have
   built `whisper-server` yourself and installed it at
   `<instance dir>/whisper/bin/whisper-server`.
 
 Channel audio is prepared identically on both paths: Telegram, Signal and
-WhatsApp voice notes arrive as ogg/opus, and Kopos transcodes ogg, opus, mp3
+WhatsApp voice notes arrive as ogg/opus, and Roboticus transcodes ogg, opus, mp3
 and webm to 16 kHz mono PCM16 through `ffmpeg` (`voice.ffmpeg_path`, or `ffmpeg`
 on PATH) before transcription. A container with no transcode rule is refused as
 unsupported rather than handed to whisper.cpp.
@@ -71,21 +71,21 @@ example `en_US-lessac-low`, `en_US-lessac-medium`, or
 `en_US-norman-medium`. Each installed voice requires both files below:
 
 ```text
-~/.kopos/models/piper/<voice-id>.onnx
-~/.kopos/models/piper/<voice-id>.onnx.json
+~/.roboticus/models/piper/<voice-id>.onnx
+~/.roboticus/models/piper/<voice-id>.onnx.json
 ```
 
 Friendly descriptions such as "robotic" or "warm" are selection guidance, not
 runtime voice IDs. The UI, CLI, and docs should use installed voice names so the
 operator can choose the exact voice they prefer. If an operator requests an
-unknown voice ID, Kopos should fail clearly and explain which files to
+unknown voice ID, Roboticus should fail clearly and explain which files to
 install or how to pass an explicit `--tts-model`.
 
 Installable local candidates include `en_US-lessac-low`,
 `en_US-lessac-medium`, `en_US-ryan-medium`, and `en_US-norman-medium`. These
 are examples of concrete Piper model IDs, not personas or demographic labels.
 
-For the default Kopos voice, use a concrete Piper voice that is acceptable
+For the default Roboticus voice, use a concrete Piper voice that is acceptable
 as a robotic/thematic product default without pretending Piper voice IDs encode
 personas. `en_US-lessac-low` is the current preferred default candidate because
 the operator heard it and accepted it for that role. When a deeper or more
@@ -94,7 +94,7 @@ ear. `en_US-ryan-medium` proved audible but light; `en_US-norman-medium` is the
 current preferred local Piper candidate because the operator heard it and judged
 it a better fit.
 
-Audio playback is separate from synthesis. Kopos should route local
+Audio playback is separate from synthesis. Roboticus should route local
 playback through a runtime-owned playback seam rather than embedding one
 platform player in CLI proof commands.
 
@@ -194,7 +194,7 @@ section of `docs/configuration.md`.
 ## Device Selection
 
 Hosts often expose multiple microphones, speakers, cameras, and capture
-sources. Kopos must not make users guess opaque provider IDs.
+sources. Roboticus must not make users guess opaque provider IDs.
 
 The runtime media service owns device discovery and selection. CLI and Web UI
 surfaces should show:
@@ -214,22 +214,22 @@ escape hatch, but it is not sufficient user experience by itself.
 Expected CLI surfaces:
 
 ```bash
-kopos voice devices
-kopos voice record --input-device <device-id>
-kopos camera devices
+roboticus voice devices
+roboticus voice record --input-device <device-id>
+roboticus camera devices
 ```
 
 The Web UI should present the same inventory and selected defaults through
 runtime-owned controls, not by scraping provider output in the browser.
 
-Local `whisper.cpp` verification should exercise the Kopos voice service,
+Local `whisper.cpp` verification should exercise the Roboticus voice service,
 not only the external executable. The opt-in smoke test is:
 
 ```bash
-KOPOS_WHISPERCPP_SMOKE=1 \
-KOPOS_WHISPERCPP_BIN=/path/to/whisper-cli \
-KOPOS_WHISPERCPP_MODEL=/path/to/ggml-model.bin \
-KOPOS_WHISPERCPP_AUDIO=/path/to/fixture.wav \
+ROBOTICUS_WHISPERCPP_SMOKE=1 \
+ROBOTICUS_WHISPERCPP_BIN=/path/to/whisper-cli \
+ROBOTICUS_WHISPERCPP_MODEL=/path/to/ggml-model.bin \
+ROBOTICUS_WHISPERCPP_AUDIO=/path/to/fixture.wav \
 go test ./internal/voice -run TestWhisperCPPSmoke_Env -count=1
 ```
 
@@ -237,24 +237,24 @@ Use a real Whisper model for this smoke. Tiny test fixtures bundled by package
 managers can prove executable availability but may not prove transcription.
 
 The local CLI proof surface exercises the same runtime voice service without
-using Kopos' HTTP API or a channel connector:
+using Roboticus' HTTP API or a channel connector:
 
 ```bash
-kopos voice transcribe ./sample.wav \
+roboticus voice transcribe ./sample.wav \
   --enable-for-drill \
   --backend whisper.cpp \
   --whisper-bin /opt/homebrew/bin/whisper-cli \
   --whisper-model /path/to/ggml-model.bin
 
-kopos voice synthesize "Kopos voice proof" \
+roboticus voice synthesize "Roboticus voice proof" \
   --enable-for-drill \
   --backend piper \
   --tts-bin /path/to/piper \
   --tts-model /path/to/voice.onnx \
-  --out /tmp/kopos-voice-proof.wav \
+  --out /tmp/roboticus-voice-proof.wav \
   --play
 
-kopos voice converse ./spoken-prompt.wav \
+roboticus voice converse ./spoken-prompt.wav \
   --enable-for-drill \
   --stt-backend whisper.cpp \
   --tts-backend piper \
@@ -263,7 +263,7 @@ kopos voice converse ./spoken-prompt.wav \
   --tts-bin /path/to/piper \
   --tts-model /path/to/voice.onnx \
   --model ollama/phi4-mini:latest \
-  --out /tmp/kopos-agent-response.wav \
+  --out /tmp/roboticus-agent-response.wav \
   --play
 ```
 
@@ -288,7 +288,7 @@ media from being silently flattened into ambiguous text.
 
 ## Camera
 
-Camera access is sensitive. Kopos should never silently enable it.
+Camera access is sensitive. Roboticus should never silently enable it.
 
 The agent may request camera use, but capture requires explicit consent or a
 previously configured policy grant. Captured frames go through the same
@@ -296,21 +296,21 @@ canonical multimodal message path as other media.
 
 On macOS, `ffmpeg_avfoundation` can enumerate cameras and capture screens, but
 some real-camera still captures hang in ffmpeg even when the camera is
-available. Kopos therefore also supports `imagesnap` as a local still-camera
+available. Roboticus therefore also supports `imagesnap` as a local still-camera
 provider. If `imagesnap` reports `Camera access not granted`, grant camera
 permission to the launching application and retry.
 
 On macOS, Camera permission is not granted to a shell command in isolation. It
-is attributed to the application that launched the command. If Kopos is run
+is attributed to the application that launched the command. If Roboticus is run
 from Terminal, iTerm, VS Code, Codex, or another agent host, that parent
 application needs Camera permission in System Settings. Verify the permission
-with the same parent application before rerunning Kopos:
+with the same parent application before rerunning Roboticus:
 
 ```bash
 /opt/homebrew/bin/imagesnap -d "MacBook Air Camera" /tmp/imagesnap-proof.jpg
 ```
 
-If this direct command fails, Kopos camera capture will fail from the same
+If this direct command fails, Roboticus camera capture will fail from the same
 launcher as well.
 
 Camera diagnostics should show:
@@ -326,24 +326,24 @@ The local CLI proof surface exercises the runtime camera service and a concrete
 provider without moving camera policy into the CLI:
 
 ```bash
-kopos camera capture \
+roboticus camera capture \
   --enable-for-drill \
   --consent \
   --provider ffmpeg_avfoundation \
   --device 0:none \
-  --out /tmp/kopos-camera-proof.jpg
+  --out /tmp/roboticus-camera-proof.jpg
 ```
 
 macOS still-camera proof:
 
 ```bash
-kopos camera capture \
+roboticus camera capture \
   --enable-for-drill \
   --consent \
   --provider imagesnap \
   --device "MacBook Air Camera" \
   --imagesnap-bin /opt/homebrew/bin/imagesnap \
-  --out /tmp/kopos-camera-proof.jpg
+  --out /tmp/roboticus-camera-proof.jpg
 ```
 
 This proves permissioned frame capture through `internal/camera`. It does not
@@ -357,7 +357,7 @@ pipeline and grounded in a response.
 
 ## Continuous Camera Stream, Live `/vision`, Face-ID, and Eyes
 
-When `[camera]` is enabled, Kopos runs a continuous low-resolution 16:9 MJPEG
+When `[camera]` is enabled, Roboticus runs a continuous low-resolution 16:9 MJPEG
 stream (`640x360`, 8 FPS via `ffmpeg` with `-video_size 1280x720`) instead of
 cold single-shot captures, feeding:
 
@@ -389,7 +389,7 @@ cold single-shot captures, feeding:
 
 ## Expected Failures
 
-Kopos should fail visibly when:
+Roboticus should fail visibly when:
 
 - a channel does not support audio or media transport
 - `whisper.cpp` or another STT backend is unavailable

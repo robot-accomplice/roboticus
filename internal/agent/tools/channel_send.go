@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ToolChannelSend starts a message on a chat channel the daemon has registered.

@@ -3,13 +3,13 @@ package api
 
 import (
 	"context"
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline"
 )
 
 type recordingRunner struct {

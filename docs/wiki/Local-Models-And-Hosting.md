@@ -1,6 +1,6 @@
 # Local Models And Hosting
 
-Kopos is local-first about models. It can run a bundled local inference host,
+Roboticus is local-first about models. It can run a bundled local inference host,
 route to external local backends as first-class peers, and recommend models per
 use-case from recorded benchmark evidence. Model management lives in the CLI and,
 as of v1.3.0, in a dedicated **Models page** in the Web UI (decomposed out of
@@ -9,7 +9,7 @@ management; the CLI remains a first-class surface for the same operations.
 
 ## Bundled Local Hosts
 
-Kopos manages two loopback `llama-server` sidecars, both serving SHA-pinned
+Roboticus manages two loopback `llama-server` sidecars, both serving SHA-pinned
 GGUF models over an OpenAI-compatible API. They are loopback only and never
 exposed.
 
@@ -17,7 +17,7 @@ The embedding sidecar serves the local embedding model so behavioral-correction
 guards can run at semantic strength. Pull it with:
 
 ```bash
-kopos models provision-embedder
+roboticus models provision-embedder
 ```
 
 This resolves the configured local embedding provider (the bundled llama.cpp embedder sidecar, serving a nomic GGUF, by default; Ollama was decommissioned in v1.2.0) and
@@ -27,11 +27,11 @@ deterministic n-gram floor. Cloud embedders need no pull and are rejected by thi
 command. To check the embedder as a release gate:
 
 ```bash
-kopos models embedder-check
+roboticus models embedder-check
 ```
 
 The chat host extends the same sidecar substrate to also serve generation: a
-kopos-managed `llama-server` process serving a SHA-pinned chat GGUF, registered
+roboticus-managed `llama-server` process serving a SHA-pinned chat GGUF, registered
 as a local provider (`bundled-llama.cpp`, the same name the embedding sidecar uses)
 the router can route to. It runs with no Ollama and no API key. The model downloads
 and is SHA-verified on first start.
@@ -41,13 +41,13 @@ rather than using fixed flags. The `llama-server` context window (`--ctx-size`) 
 derived from available RAM and clamped to a safe ceiling, because an oversized KV
 cache OOM-kills the sidecar on a small host; flash attention is enabled only on a
 backend that supports it (Metal) and is fail-safe off elsewhere, because the flag
-can fail the launch outright on an unsupported backend. `kopos mechanic` reports
+can fail the launch outright on an unsupported backend. `roboticus mechanic` reports
 both, marking each `auto` (host-derived) or `override` (operator-pinned), so you can
 see what the host chose versus what you fixed.
 
-`kopos setup` offers to install an always-runnable FLOOR model (~1GB, runs on
+`roboticus setup` offers to install an always-runnable FLOOR model (~1GB, runs on
 any machine) as a local bootstrap, writing `[models.local_chat_host]` when you
-accept. Once kopos is running, the agent helps you choose a model suited to your
+accept. Once roboticus is running, the agent helps you choose a model suited to your
 hardware, GROUNDED in real facts rather than guesswork. While it is still on the
 floor bootstrap and your machine can run something better, it will proactively offer
 the upgrade once on a normal turn (not nagging every turn); you can also just ask. It
@@ -79,7 +79,7 @@ to disabled rather than inventing a route.
 ### Deterministic local tool-calling (LittleLamb)
 
 Small local models are unreliable at emitting well-formed tool calls, so when the
-bundled chat host is enabled Kopos runs a grammar-constrained tool-caller
+bundled chat host is enabled Roboticus runs a grammar-constrained tool-caller
 (LittleLamb) as the default tool-decision path. On a turn where the model produced
 no native tool call, LittleLamb asks the same bundled sidecar - under a strict JSON
 grammar - whether the turn needs one of the on-surface tools, and if so forces a
@@ -102,12 +102,12 @@ bundled provider defaults, and your own config always takes precedence. To see
 what is reachable:
 
 ```bash
-kopos models scan            # scan all providers for available models
-kopos models scan <provider> # scan one provider
+roboticus models scan            # scan all providers for available models
+roboticus models scan <provider> # scan one provider
 ```
 
 Local OpenAI-compatible servers do not reliably honor `tool_choice=required`, so
-Kopos downgrades required to auto on the wire for them and lets the
+Roboticus downgrades required to auto on the wire for them and lets the
 truthfulness guards judge the answer rather than hard-failing the turn.
 
 ### Declarative Model Profiles, Context Probing, And Sidecar Escalation
@@ -115,26 +115,26 @@ truthfulness guards judge the answer rather than hard-failing the turn.
 Model-family behavior is declared in profiles rather than scattered through
 conditionals. For example, the Gemma 4 profile enables `silent_tool_calls`
 progress support so tool-calling turns narrate progress cleanly. For
-`llama-server` backends (including GGUF aliases), Kopos probes `/props` to read
+`llama-server` backends (including GGUF aliases), Roboticus probes `/props` to read
 the true active `n_ctx` window instead of guessing.
 
 Every turn tracks prompt token budgets through a live `ContextLedger` and
 classifies `context_pressure` strictly relative to the active model window
 (`high` and `critical` reflect real window occupancy, not raw tool counts).
-Kopos also supports an optional auxiliary controller sidecar slot with a shadow
+Roboticus also supports an optional auxiliary controller sidecar slot with a shadow
 escalation evaluator for measuring local-to-cloud escalation policy without
 disrupting live turns.
 
 ## Choosing A Model
 
-One command - `kopos models recommend` - is the unified "what should I run on
+One command - `roboticus models recommend` - is the unified "what should I run on
 this box?" advisor, across three horizons (the former `models suggest` and `models
 whichllm` commands are folded in as flags):
 
 ```bash
-kopos models recommend              # default: rank recorded evidence into per-use-case picks
-kopos models recommend --scan       # probe configured providers, rank + interactively apply a chain
-kopos models recommend --discover   # rank installable HuggingFace models for this host's RAM (external whichllm; needs uv)
+roboticus models recommend              # default: rank recorded evidence into per-use-case picks
+roboticus models recommend --scan       # probe configured providers, rank + interactively apply a chain
+roboticus models recommend --discover   # rank installable HuggingFace models for this host's RAM (external whichllm; needs uv)
 ```
 
 The default mode ranks the recorded per-(model, intent) benchmark aggregates into
@@ -161,8 +161,8 @@ The recommendations are only as good as the recorded benchmarks. Establish them
 with:
 
 ```bash
-kopos models exercise            # exercise every configured model
-kopos models exercise <model>    # re-baseline a specific model
+roboticus models exercise            # exercise every configured model
+roboticus models exercise <model>    # re-baseline a specific model
 ```
 
 `exercise` runs models through the 35-prompt matrix across seven intent classes
@@ -188,13 +188,13 @@ comparable across runs and across machines.
 The floor applies to rows the harness could actually evaluate. A row that failed
 for a framework reason -- a refused tool, a malformed request, a provider fault --
 is attributed to the framework rather than scored against the model, so a broken
-harness cannot quietly depress a model's score. `kopos models rescore`
+harness cannot quietly depress a model's score. `roboticus models rescore`
 re-applies the current rubric and this same floor to already-persisted rows, which
 is how a scoring fix is applied to history without re-running every model.
 
-Related commands: `kopos models list` (scorecards and routing strategy),
-`kopos models diagnostics` (routing diagnostics), `kopos models rescore`
-(rescore persisted rows with the current rubric), and `kopos models reset`
+Related commands: `roboticus models list` (scorecards and routing strategy),
+`roboticus models diagnostics` (routing diagnostics), `roboticus models rescore`
+(rescore persisted rows with the current rubric), and `roboticus models reset`
 (clear persisted exercise evidence for a model or all models).
 
 ## Pruning And Lifecycle
@@ -203,9 +203,9 @@ As the scorecard accumulates and the routing chain changes, three commands keep
 the model set and its disk footprint honest:
 
 ```bash
-kopos models list --include-inactive   # reveal scorecard rows outside the active chain
-kopos models remove <model>             # drop a model from routing + clear its settings
-kopos models gc                          # reclaim disk from orphaned GGUF weights (dry run)
+roboticus models list --include-inactive   # reveal scorecard rows outside the active chain
+roboticus models remove <model>             # drop a model from routing + clear its settings
+roboticus models gc                          # reclaim disk from orphaned GGUF weights (dry run)
 ```
 
 By default `models list` shows only active models: entries in the configured
@@ -231,11 +231,11 @@ to actually delete.
 - If `recommend` omits a model on a use-case, it lacks enough recorded
   observations on that use-case's key intents. Run `exercise` for that model.
 - If behavioral-correction guards seem weak, confirm the embedder is provisioned
-  with `kopos models embedder-check`; the n-gram floor is the fallback, not
+  with `roboticus models embedder-check`; the n-gram floor is the fallback, not
   the intended strength.
 - If the bundled chat host is not routing, confirm it is enabled in config
   (`[models.local_chat_host] enable = true`). The default model downloads on first
   start, so a new install may still be fetching or verifying it; check the logs.
   If disabled, it resolves to no route by design rather than inventing one.
 - A model that is unconfigured, unreachable, token-exhausted, or auth-blocked
-  should not be labeled healthy. Check `kopos models diagnostics`.
+  should not be labeled healthy. Check `roboticus models diagnostics`.

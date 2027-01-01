@@ -25,9 +25,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/pipeline/slowpath"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/pipeline/slowpath"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
 )
 
 // fakeSlowPathNotifier records every Deliver call so the test can assert exactly

@@ -268,7 +268,7 @@ func TestWorkspaceJudge_ErrorEndsThePass(t *testing.T) {
 }
 
 // Large vaults can contain hundreds of stale unlinked notes; judgeDetritus must cap the
-// number of judge calls per pass so `kopos mechanic check` never blows the domain deadline.
+// number of judge calls per pass so `roboticus mechanic check` never blows the domain deadline.
 func TestWorkspaceJudge_CapsCandidatesPerPass(t *testing.T) {
 	root := t.TempDir()
 	vault := t.TempDir()

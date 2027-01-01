@@ -1,6 +1,6 @@
 # Known model benchmarks
 
-This file records every model that Kopos has measured, the method, the resources each used, and
+This file records every model that Roboticus has measured, the method, the resources each used, and
 how each score changed over time. The decision records in `docs/decisions/` are the full
 evidence. This file is the index and the history across them.
 
@@ -107,14 +107,14 @@ Footprint of the dedicated server with three requests served, weights added.
 - Swap cost on this host: the chat model reloads in 17 s, and the next chat prompt of 12,523
   tokens took 45.9 s from a cold cache.
 
-### Framework (Kopos and its local services)
+### Framework (Roboticus and its local services)
 
 Not recorded during the bake-off runs. Measured on 2026-12-15 10:04 with the instance idle, chat
 model B loaded, and a local CI test run in progress.
 
 | Process | Model | Footprint | Weights |
 |---|---|---|---|
-| Kopos daemon (`kopos serve`) | none | 236 MB | none |
+| Roboticus daemon (`roboticus serve`) | none | 236 MB | none |
 | Chat server (`llama-server`, port 8091) | Qwen3.6-35B-A3B UD-Q2_K_XL + mmproj | 1.8 GB (idle) | 12.3 GB + 0.9 GB mmproj |
 | Embedder (`llama-server`, port 11435) | nomic-embed-text-v1.5 f16 | 68 MB | 0.3 GB |
 | Speech (`whisper-server`, port 11438) | whisper small | 681 MB | 0.5 GB |
@@ -285,7 +285,7 @@ validity) during idle curation?
 
 One harness, one prompt and one JSON schema for every model, so the bake-off compares models,
 not prompts. Each candidate extracts from a copy of the live store (153 principal messages).
-Every request and response is recorded as exact bytes. Recall runs `kopos memory recall-eval`
+Every request and response is recorded as exact bytes. Recall runs `roboticus memory recall-eval`
 on the five case sets.
 
 ### Scores
@@ -340,6 +340,6 @@ In both benchmarks, the 7 to 14B models wrote or said things that were not in th
 | Whole-task verdicts were written by the evaluator, not by the principal. | One judgement per reply, no second rater. | The rubric and per-reply reasons are recorded, so a second rater can check them. |
 | Two runs per whole task. | One reply changes a score by 0.31 of 5. | Add runs when two candidates are within 1 point. |
 | Bar requests fail mostly on blocked or empty search pages. | Whole-task scores measure the tools as well as the model. | Fix the source problem, then measure again. |
-| Kopos daemon, embedder and speech server footprints were not recorded during any bake-off run. | The framework share of host memory at score time is estimated from one idle measurement. | Record them in every run (the whole-task script records the instance copy from 2026-12-15). |
+| Roboticus daemon, embedder and speech server footprints were not recorded during any bake-off run. | The framework share of host memory at score time is estimated from one idle measurement. | Record them in every run (the whole-task script records the instance copy from 2026-12-15). |
 | Free memory before each load varied (23% to 91%) with other applications. | Free-memory figures compare candidates only roughly. | Record free memory before and after load; compare footprint and mapped memory. |
 | A and F were not run on the whole task. | Their totals are upper bounds. | Neither can pass B at its bound. Run only if the host changes. |

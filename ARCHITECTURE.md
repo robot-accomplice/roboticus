@@ -1,7 +1,7 @@
-# Kopos â Architectural Principles
+# Roboticus â Architectural Principles
 
 This document defines the non-negotiable architectural principles for the
-Kopos codebase. Every contributor â human or AI â must follow these
+Roboticus codebase. Every contributor â human or AI â must follow these
 principles. Deviations are bugs and must be corrected before merge.
 
 The shared product and architecture vocabulary lives in
@@ -11,7 +11,7 @@ symbol name is being preserved for compatibility.
 
 ## 0. No canned user- or operator-facing prose
 
-Kopos **must not** append, substitute, or inject fixed template text into
+Roboticus **must not** append, substitute, or inject fixed template text into
 agent answers, guard-chain output, tool surfaces shown to operators, or HTTP/API
 bodies **unless** there is literally no alternative (for example, a response
 shape mandated verbatim by an external protocol).
@@ -98,7 +98,7 @@ owns separate business logic.
 The CLI and TUI are local first-party process surfaces. They are allowed, and
 expected, to call shared application services, local repositories, and the
 unified pipeline directly. They MUST NOT route normal product behavior through
-Kopos `/api/**` loopback calls or through browser-only webchannel seams.
+Roboticus `/api/**` loopback calls or through browser-only webchannel seams.
 
 This is not an exemption from the connector-factory rule. It is the shortest
 approved path to the same factory. Local surfaces still must not duplicate

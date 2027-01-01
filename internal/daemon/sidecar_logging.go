@@ -23,7 +23,7 @@ import (
 // FAILS. A healthy llama-server therefore had its entire log stream discarded,
 // including the one line per request that names how much of the prompt prefix it
 // reused. A latency investigation into a cold prefill could not read that line.
-const EnvSidecarLogDir = "KOPOS_SIDECAR_LOG_DIR"
+const EnvSidecarLogDir = "ROBOTICUS_SIDECAR_LOG_DIR"
 
 // sidecarStderrTee opens the log file for the named sidecar and returns a writer
 // for proc.Options.StderrTee, or nil when EnvSidecarLogDir is unset or the file

@@ -181,7 +181,7 @@ func (s *Store) consistentSnapshotCheck(ctx context.Context, pragma string) ([]s
 	if s.dbPath == "" || s.dbPath == ":memory:" || s.dbPath == "file::memory:" {
 		return nil, fmt.Errorf("consistent snapshot unavailable for in-memory database")
 	}
-	tmpDir, err := os.MkdirTemp("", "kopos-integrity-snapshot-*")
+	tmpDir, err := os.MkdirTemp("", "roboticus-integrity-snapshot-*")
 	if err != nil {
 		return nil, err
 	}

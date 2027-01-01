@@ -6,10 +6,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/pipeline/grounding"
-	"kopos/internal/productknowledge"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/grounding"
+	"roboticus/internal/productknowledge"
 )
 
 // loadProductKnowledge loads the product-knowledge pack, registers the search tool for it, and

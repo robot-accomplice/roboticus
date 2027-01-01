@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestNew_FullBootstrap(t *testing.T) {
@@ -137,12 +137,12 @@ func TestInstall_InvalidConfig(t *testing.T) {
 
 	// Install either succeeds or fails depending on the host's service manager, so no single verdict
 	// can be demanded. What CAN be demanded is that the outcome is honest: a failure must carry a
-	// reason. `kopos daemon install` printing a bare non-zero exit with no explanation is the
+	// reason. `roboticus daemon install` printing a bare non-zero exit with no explanation is the
 	// operator-facing defect, and "just exercise" could not see it.
 	//
 	// v1.0.6: Install takes a configPath so the installed service is pinned to the operator's
 	// explicit config; a test-only placeholder is passed here.
-	err := Install(&cfg, "/nonexistent/kopos.toml")
+	err := Install(&cfg, "/nonexistent/roboticus.toml")
 	if err != nil && strings.TrimSpace(err.Error()) == "" {
 		t.Error("Install failed with an EMPTY error: the operator gets a non-zero exit and no reason")
 	}
@@ -155,7 +155,7 @@ func TestStatus_NotInstalled(t *testing.T) {
 	cfg := core.DefaultConfig()
 
 	// With nothing installed and no PID file, Status must report a KNOWN state. An empty string with
-	// a nil error is the failure worth catching: `kopos daemon status` would print nothing and
+	// a nil error is the failure worth catching: `roboticus daemon status` would print nothing and
 	// the operator would read that as "fine".
 	status, err := Status(&cfg)
 	if err != nil {

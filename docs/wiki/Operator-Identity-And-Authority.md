@@ -1,6 +1,6 @@
 # Operator Identity And Authority
 
-Kopos treats messages differently depending on who sent them. Authority is a
+Roboticus treats messages differently depending on who sent them. Authority is a
 finite trust level resolved for every message, not a vague sense of who is
 trusted. The operator is the owner of the agent: the identity allowed to drive
 operator-level tool use.
@@ -38,7 +38,7 @@ personality and operating preferences when instructed.
 
 ## Claiming Your Channel
 
-Kopos recognizes its operator by configured sender/chat IDs
+Roboticus recognizes its operator by configured sender/chat IDs
 (`security.operator_sender_ids`). When a message's sender or chat ID matches,
 the agent grants operator authority to that channel, so your own channel is
 treated as the owner without hand-wiring `trusted_sender_ids`. This is the fix
@@ -46,7 +46,7 @@ that lets a recognized operator channel (for example your Telegram chat, which
 would otherwise resolve to peer) drive operator-level tool use.
 
 **Email is the exception, and it is deliberate.** An email's `From:` header is
-text chosen by whoever sent the message. Unless Kopos authenticates the sender,
+text chosen by whoever sent the message. Unless Roboticus authenticates the sender,
 inbound email is capped below operator authority no matter what
 `operator_sender_ids` says. Otherwise anyone who knows your address could type it
 into a `From:` header and act as you.
@@ -55,16 +55,16 @@ Sender authentication is off by default. To turn it on, set BOTH of these:
 
 1. Set `channels.email.authserv_id` to the authserv-id of your own mail provider.
    Read the value from the `Authentication-Results` header of mail you receive.
-   Kopos trusts only the topmost header that carries this id, because a sender can
+   Roboticus trusts only the topmost header that carries this id, because a sender can
    write any header below it.
-2. Set `dkim.enabled` to `true`. Kopos then verifies the message signature itself.
+2. Set `dkim.enabled` to `true`. Roboticus then verifies the message signature itself.
 
 Either setting alone authenticates nobody. A sender passes only when both checks
 pass, the provider reports an aligned DMARC pass, and the sender matches an
 identity you bound (`operator_sender_ids`, `trusted_sender_ids`, or the channel
 allow list). Mail that does not pass stays at peer authority.
 
-Run `kopos security audit` to see the state of this control. A half-configured
+Run `roboticus security audit` to see the state of this control. A half-configured
 control is reported as a warning, not as OK.
 
 Restrict who may mail the agent at all with `channels.email.allowed_senders`.
@@ -73,8 +73,8 @@ This applies whether or not sender authentication is on.
 Claim your channel from the host:
 
 ```bash
-kopos operator claim          # auto-detect your channel identities
-kopos operator claim --id <sender-or-chat-id>   # claim a specific id
+roboticus operator claim          # auto-detect your channel identities
+roboticus operator claim --id <sender-or-chat-id>   # claim a specific id
 ```
 
 `claim` detects your channel identities from session history and records them in
@@ -119,7 +119,7 @@ way.
 
 A preset is a turnkey role: a code-defined authority level plus a starting tool
 policy, so you can confer a ready-made role instead of hand-listing tools.
-`/grant <preset> <target>` (or, from the host, `kopos user grant-preset
+`/grant <preset> <target>` (or, from the host, `roboticus user grant-preset
 <channel> <sender_id> <preset>`) binds the identity, assigns the preset as its
 role, and installs the preset's starting tool policy - without clobbering a
 policy you have already customized.
@@ -141,9 +141,9 @@ given role. This layers ON TOP of authority gating and is PURELY RESTRICTIVE - a
 policy can only forbid tools, never grant one the role's authority would deny.
 
 ```bash
-kopos user role-policy <role> --deny <t1,t2>   # forbid these, allow the rest
-kopos user role-policy <role> --allow <t1,t2>  # allow ONLY these
-kopos user role-policy <role> --clear          # authority gating only
+roboticus user role-policy <role> --deny <t1,t2>   # forbid these, allow the rest
+roboticus user role-policy <role> --allow <t1,t2>  # allow ONLY these
+roboticus user role-policy <role> --clear          # authority gating only
 ```
 
 `--deny` and `--allow` are mutually exclusive, and an empty allow-list denies
@@ -163,8 +163,8 @@ the admission is audited.
 Manage admissions from the host:
 
 ```bash
-kopos user admitted-chats <channel>            # list admitted chats (admitter + when)
-kopos user revoke-chat <channel> <chat_id>     # revoke an admission (undo /admit)
+roboticus user admitted-chats <channel>            # list admitted chats (admitter + when)
+roboticus user revoke-chat <channel> <chat_id>     # revoke an admission (undo /admit)
 ```
 
 ## Operator Was Formerly Creator
@@ -178,7 +178,7 @@ validates, parsing to the same `Operator` level. Prefer `Operator` in new config
 ## Troubleshooting
 
 - If your channel is being treated as a peer and cannot drive operator-level
-  actions, run `kopos operator claim` on the host so your sender/chat ID is
+  actions, run `roboticus operator claim` on the host so your sender/chat ID is
   recorded in `security.operator_sender_ids`.
 - If a message you expected to be trusted was downgraded, check whether a
   caution-level threat scan applied a ceiling; the strictest restriction wins.

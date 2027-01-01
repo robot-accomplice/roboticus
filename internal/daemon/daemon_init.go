@@ -7,24 +7,24 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agency"
-	"kopos/internal/agent"
-	"kopos/internal/agent/memory"
-	"kopos/internal/agent/policy"
-	"kopos/internal/agent/skills"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/api"
-	"kopos/internal/browser"
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/errbus"
-	"kopos/internal/keystore"
-	"kopos/internal/llm"
-	"kopos/internal/mcp"
-	"kopos/internal/pipeline"
-	"kopos/internal/plugin"
-	"kopos/internal/update"
+	"roboticus/internal/agency"
+	"roboticus/internal/agent"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/agent/skills"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/api"
+	"roboticus/internal/browser"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
+	"roboticus/internal/keystore"
+	"roboticus/internal/llm"
+	"roboticus/internal/mcp"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/plugin"
+	"roboticus/internal/update"
 )
 
 // bootSteps is the total number of boot phases reported through bootStep —
@@ -365,7 +365,7 @@ func (b *daemonBuilder) phaseVetMemory() {
 	}
 
 	// v1.0.6 self-audit P1-J: best-effort sweep of stale
-	// <kopos>.old* sidecars left behind by Windows self-updates
+	// <roboticus>.old* sidecars left behind by Windows self-updates
 	// whose MoveFileExW delete-on-reboot failed (privilege revoked,
 	// reboot never happened). Runs once per boot. The 24h minimum
 	// age discipline protects in-flight rollback windows. Unix

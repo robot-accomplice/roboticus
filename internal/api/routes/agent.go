@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline"
 )
 
 // EventPublisher is an interface for publishing events (avoids import cycle with api package).

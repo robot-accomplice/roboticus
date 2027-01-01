@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 	"time"
 
 	"github.com/rs/zerolog/log"

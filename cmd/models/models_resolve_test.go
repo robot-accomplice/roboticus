@@ -5,8 +5,8 @@ package models
 import (
 	"context"
 	"fmt"
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 	"path/filepath"
 	"testing"
 )

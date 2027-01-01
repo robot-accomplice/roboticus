@@ -80,7 +80,7 @@ func TestInstallByName_RemoteArchive(t *testing.T) {
 	if res.Name != "test-app" || res.SkillsCount != 2 || res.SubagentsCount != 1 {
 		t.Fatalf("unexpected result: %+v", res)
 	}
-	if _, err := os.Stat(filepath.Join(res.ProfileDir, "kopos.toml")); err != nil {
+	if _, err := os.Stat(filepath.Join(res.ProfileDir, "roboticus.toml")); err != nil {
 		t.Errorf("profile config missing after remote install: %v", err)
 	}
 }

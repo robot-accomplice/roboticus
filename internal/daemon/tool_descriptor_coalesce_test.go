@@ -8,10 +8,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"kopos/internal/agent"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/api"
-	"kopos/internal/llm"
+	"roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/api"
+	"roboticus/internal/llm"
 )
 
 func TestGoEmbedToolDescriptors_CoalescesOverlappingPasses(t *testing.T) {

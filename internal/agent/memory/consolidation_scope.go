@@ -11,8 +11,8 @@ import (
 	"fmt"
 	"hash/fnv"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 
 	"github.com/rs/zerolog/log"
 )

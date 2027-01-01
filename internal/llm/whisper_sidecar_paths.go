@@ -3,7 +3,7 @@ package llm
 import (
 	"path/filepath"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // The bundled whisper.cpp sidecar's on-disk layout is DECLARED in internal/core

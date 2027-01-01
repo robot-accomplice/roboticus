@@ -8,11 +8,11 @@ import (
 
 	"github.com/spf13/viper"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/daemoncontrol"
-	"kopos/internal/db"
-	"kopos/internal/mechanic"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/daemoncontrol"
+	"roboticus/internal/db"
+	"roboticus/internal/mechanic"
 )
 
 // maintenanceRequestTimeout bounds the CLI's wait for a daemon-routed

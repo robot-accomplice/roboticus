@@ -8,16 +8,16 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent"
-	"kopos/internal/agent/memory"
-	"kopos/internal/agent/policy"
-	"kopos/internal/agent/skills"
-	"kopos/internal/appstate"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/errbus"
-	"kopos/internal/keystore"
-	"kopos/internal/llm"
+	"roboticus/internal/agent"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/agent/skills"
+	"roboticus/internal/appstate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
+	"roboticus/internal/keystore"
+	"roboticus/internal/llm"
 )
 
 // buildLLMService maps validated provider configs into llm.Provider values,
@@ -330,9 +330,9 @@ func buildEmbeddings(cfg *core.Config, store *db.Store, llmSvc *llm.Service, mem
 		// Hard-warn at boot: behavioral correction is running at lexical-floor
 		// strength, which the tier surfaces report as degraded. This is loud on
 		// purpose so an operator notices instead of silently shipping weak guards.
-		bootAdvisory("embedder on n-gram fallback: behavioral correction is at lexical-floor strength; run `kopos models provision-embedder` for semantic-strength guards ("+embedTier.Detail+")",
+		bootAdvisory("embedder on n-gram fallback: behavioral correction is at lexical-floor strength; run `roboticus models provision-embedder` for semantic-strength guards ("+embedTier.Detail+")",
 			func() {
-				log.Warn().Str("detail", embedTier.Detail).Msg("embedder on n-gram fallback: behavioral correction at lexical-floor strength; run `kopos models provision-embedder` for semantic-strength guards")
+				log.Warn().Str("detail", embedTier.Detail).Msg("embedder on n-gram fallback: behavioral correction at lexical-floor strength; run `roboticus models provision-embedder` for semantic-strength guards")
 			})
 	}
 	// Wire embedding client into the memory manager so that newly stored

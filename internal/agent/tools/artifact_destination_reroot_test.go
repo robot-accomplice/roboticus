@@ -7,8 +7,8 @@ import (
 
 // The user named a workspace-relative destination; the model re-rooted it. On 2026-10-01 the
 // bundled 3B, told "retry using the explicit path tmp/acme-interview-prep-soak.md" after a write
-// under /private/kopos-soak-denied-vault was blocked, wrote to /tmp/..., /private/tmp/... and
-// /private/kopos-soak-denied-vault/tmp/...: a wrong path in 14 of 16 replays of the recorded request
+// under /private/roboticus-soak-denied-vault was blocked, wrote to /tmp/..., /private/tmp/... and
+// /private/roboticus-soak-denied-vault/tmp/...: a wrong path in 14 of 16 replays of the recorded request
 // across four message layouts, 12 of them only re-rooting the destination. Policy denied each one
 // correctly, and the soak's artifact_write_retry_path_continuity failed 3 of 3. The destination is
 // the operator's, so a path that only re-roots it is repaired to it.
@@ -18,8 +18,8 @@ func TestArtifactWriteArguments_RepairsAReRootedExpectedDestination(t *testing.T
 	for _, modelPath := range []string{
 		"/tmp/acme-interview-prep-soak.md",
 		"/private/tmp/acme-interview-prep-soak.md",
-		"/private/kopos-soak-denied-vault/tmp/acme-interview-prep-soak.md",
-		"/Users/someone/kopos-agent-copy/tmp/acme-interview-prep-soak.md",
+		"/private/roboticus-soak-denied-vault/tmp/acme-interview-prep-soak.md",
+		"/Users/someone/roboticus-agent-copy/tmp/acme-interview-prep-soak.md",
 	} {
 		args, _ := json.Marshal(map[string]string{"path": modelPath, "content": "# Acme Interview Prep"})
 		normalized, ok := tctx.NormalizeArtifactWriteArguments("write_file", string(args))

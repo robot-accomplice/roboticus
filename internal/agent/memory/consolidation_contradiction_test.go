@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 func TestPhaseContradictionDetection_YieldsWhenTurnBusyAndSupersedesSameSubject(t *testing.T) {

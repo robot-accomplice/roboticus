@@ -8,7 +8,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/security"
+	"roboticus/internal/security"
 )
 
 // SandboxCfg holds OS-level process confinement settings.
@@ -31,12 +31,12 @@ type SandboxCfg struct {
 	ConfineScripts bool `json:"confine_scripts" toml:"confine_scripts" mapstructure:"confine_scripts"`
 	// EnvPassthrough names environment variables a bash, script or MCP child keeps beyond the
 	// allowlist (PATH, HOME, USER, LANG, TERM, SHELL, TMPDIR), for example GITHUB_TOKEN. A
-	// KOPOS_ name never passes. Each passed name is logged; the value is not. (default empty)
+	// ROBOTICUS_ name never passes. Each passed name is logged; the value is not. (default empty)
 	EnvPassthrough []string `json:"env_passthrough" toml:"env_passthrough" mapstructure:"env_passthrough"`
 }
 
 // SandboxConfig maps the operator's sandbox configuration onto the security
-// package's SandboxConfig. The kopos data dir (InstanceDir) is the writable
+// package's SandboxConfig. The roboticus data dir (InstanceDir) is the writable
 // workspace root so confined children can still reach state.db, the agent
 // workspace, and provisioned artifacts (e.g. the bundled embedder GGUF), while
 // the operator's sandbox.allowed_paths supply any additional writable roots.
@@ -101,7 +101,7 @@ func (c *Config) ScriptSandboxConfig() security.SandboxConfig {
 
 // ScriptWritableRoots are the writable roots a confined plugin script gets beyond its own
 // plugin directory and private TMPDIR: skills.workspace_dir and sandbox.allowed_paths. The
-// instance dir is deliberately absent: it holds state.db, kopos.toml and the keystore.
+// instance dir is deliberately absent: it holds state.db, roboticus.toml and the keystore.
 func (c *Config) ScriptWritableRoots() []string {
 	var roots []string
 	if dir := strings.TrimSpace(c.Skills.WorkspaceDir); dir != "" {

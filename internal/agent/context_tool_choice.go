@@ -9,8 +9,8 @@ package agent
 import (
 	"strings"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
 )
 
 func requiredToolChoice(session *Session, tools []llm.ToolDef) llm.ToolChoice {

@@ -102,8 +102,8 @@ func TestKeychainVault_StoreFailsAtOnceWithNoDefaultKeychain(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := (keychainVault{}).Store("a", strings.Repeat("ab", 32))
-	if err == nil || !strings.Contains(err.Error(), "KOPOS_MASTER_KEY") {
-		t.Fatalf("err = %v, want a KOPOS_MASTER_KEY hint", err)
+	if err == nil || !strings.Contains(err.Error(), "ROBOTICUS_MASTER_KEY") {
+		t.Fatalf("err = %v, want a ROBOTICUS_MASTER_KEY hint", err)
 	}
 	if strings.Contains(readStub(t, filepath.Join(dir, "argv")), "-i") {
 		t.Fatal("Store tried to write with no default Keychain")

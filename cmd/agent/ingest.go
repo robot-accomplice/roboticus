@@ -2,14 +2,14 @@ package agent
 
 import (
 	"fmt"
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 var ingestCmd = &cobra.Command{

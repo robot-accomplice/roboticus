@@ -1,7 +1,7 @@
 package providerview
 
 import (
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // ReadAvailableModels returns the configured model/provider status projection

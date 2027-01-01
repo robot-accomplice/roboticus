@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/events"
+	"roboticus/internal/events"
 )
 
 // ComponentConfigReloader is the interface consumable config subsystems

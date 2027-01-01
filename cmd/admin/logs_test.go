@@ -8,12 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
+	"roboticus/cmd/internal/testhelp"
 )
 
 func TestLogsCmd_ReadsConfiguredLogDir(t *testing.T) {
 	logDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(logDir, "kopos.log"), []byte(strings.Join([]string{
+	if err := os.WriteFile(filepath.Join(logDir, "roboticus.log"), []byte(strings.Join([]string{
 		`{"level":"info","message":"boot"}`,
 		`{"level":"warn","message":"slow model"}`,
 		`{"level":"error","message":"pipeline failed"}`,
@@ -39,7 +39,7 @@ func TestLogsCmd_ReadsConfiguredLogDir(t *testing.T) {
 
 func TestLogsCmd_LevelFilter(t *testing.T) {
 	logDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(logDir, "kopos.log"), []byte(strings.Join([]string{
+	if err := os.WriteFile(filepath.Join(logDir, "roboticus.log"), []byte(strings.Join([]string{
 		`{"level":"info","message":"boot"}`,
 		`{"level":"error","message":"pipeline failed"}`,
 	}, "\n")), 0o600); err != nil {
@@ -62,5 +62,5 @@ func withLogDir(t *testing.T, logDir string) {
 	testhelp.SetViper(t, "server.log_dir", logDir)
 	testhelp.SetViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
 	testhelp.SetViper(t, "models.primary", "deepseek/deepseek-v4-flash")
-	testhelp.SetViper(t, "database.path", filepath.Join(t.TempDir(), "kopos.db"))
+	testhelp.SetViper(t, "database.path", filepath.Join(t.TempDir(), "roboticus.db"))
 }

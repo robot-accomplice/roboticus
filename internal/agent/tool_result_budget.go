@@ -25,8 +25,8 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // OverflowParker persists tool output too large for context and returns a reference the agent can

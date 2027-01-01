@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
-	"kopos/internal/textutil"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
+	"roboticus/internal/textutil"
 )
 
 // When the budget forces a current-turn step out of the request whole, the elision note alone says

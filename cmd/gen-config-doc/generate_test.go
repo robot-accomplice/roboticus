@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/configstate"
-	"kopos/internal/core"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
 )
 
 func coreDir(t *testing.T) string {

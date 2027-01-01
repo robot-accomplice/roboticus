@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/approvalstate"
+	"roboticus/internal/approvalstate"
 )
 
 // =============================================================================

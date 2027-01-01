@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // GGUFSpec pins a single GGUF model file to an immutable HuggingFace revision
@@ -110,7 +110,7 @@ func EnsureGGUFCacheWritable(cfg *core.Config, spec GGUFSpec) (alreadyValid bool
 //
 // The local file is stored under a CONTAINED basename: spec.File can originate from
 // an untrusted HuggingFace repo tree path (the recursive=true tree carries verbatim
-// paths), so a crafted "../../kopos.toml" or an absolute path must never escape
+// paths), so a crafted "../../roboticus.toml" or an absolute path must never escape
 // the cache dir as a write destination. SafeArtifactBasename collapses
 // any directory/traversal segments to a single flat filename that filepath.Join
 // cannot climb out of. The download URL still uses the full spec.File (see

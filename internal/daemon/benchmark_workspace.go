@@ -9,8 +9,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // benchmarkWorkspacesDirName is the directory, sibling to the operator's real
@@ -25,7 +25,7 @@ const benchmarkWorkspacesDirName = "benchmark-workspaces"
 // `models exercise` invocation and prunes older ones down to the retention bound.
 //
 // The benchmark must never resolve a model-invented write path against the
-// operator's live workspace: a run once wrote ~/.kopos/workspace/Desktop/
+// operator's live workspace: a run once wrote ~/.roboticus/workspace/Desktop/
 // RLDecode.go because a model guessed "Desktop", and worse, whether that write
 // succeeded silently moved the score. Redirecting the pipeline's workspace to a
 // throwaway directory removes both the pollution and the filesystem variance from

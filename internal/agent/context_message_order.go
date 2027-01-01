@@ -1,7 +1,7 @@
 // Code organization: part of package agent, split by responsibility (~500-line cap).
 package agent
 
-import "kopos/internal/llm"
+import "roboticus/internal/llm"
 
 // placeDynamicGrounding puts the dynamic grounding block in front of the turn's last user
 // message, on every call of the turn. With no user message (an agent-initiated turn) it goes last.

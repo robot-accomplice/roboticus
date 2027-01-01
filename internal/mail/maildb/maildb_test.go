@@ -5,9 +5,9 @@ import (
 	"reflect"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/mail"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/mail"
+	"roboticus/internal/testutil"
 )
 
 // Every mail outcome must map to the value db SQL reads. A missing mapping would make a send's

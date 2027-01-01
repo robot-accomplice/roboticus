@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // On 2026-12-05 (turn f5d2fe9a) ghola was already on the turn's tool list, in 4th place. The tool

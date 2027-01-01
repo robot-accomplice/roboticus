@@ -32,7 +32,7 @@ func (p *piiIdentity) MatchesIdentity(literal string) (string, bool) {
 
 // browser_type must REFUSE the operator's own identity VALUE passed as literal text.
 //
-// Recorded, gate run 5 (kopos.db, 2026-07-17):
+// Recorded, gate run 5 (roboticus.db, 2026-07-17):
 //
 //	06:46:08  browser_type {"ref":"e36","identity_ref":"identity.full_name"}      -> failed (target was an <a>)
 //	06:46:56  browser_type {"ref":"e36","text":"[REDACTED:operator-secret]"}       -> failed

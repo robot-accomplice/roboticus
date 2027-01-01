@@ -4,8 +4,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // CompactText trims rendered memory text to fit within maxTokens while keeping

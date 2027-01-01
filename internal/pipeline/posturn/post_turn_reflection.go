@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	agentmemory "kopos/internal/agent/memory"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/trace"
+	agentmemory "roboticus/internal/agent/memory"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/trace"
 )
 
 func episodeMemoryDisposition(summary *agentmemory.EpisodeSummary) (importance int, memoryState, stateReason string) {

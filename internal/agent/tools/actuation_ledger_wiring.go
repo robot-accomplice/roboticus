@@ -4,8 +4,8 @@ package tools
 import (
 	"context"
 
-	"kopos/internal/browser"
-	"kopos/internal/db"
+	"roboticus/internal/browser"
+	"roboticus/internal/db"
 )
 
 // ledgerKinds maps a browser action to the ledger kind it terminally represents.

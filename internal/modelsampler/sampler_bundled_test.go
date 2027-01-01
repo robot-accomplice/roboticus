@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // bundledChatCfg is an enabled bundled chat host config pinned to a GGUF file.

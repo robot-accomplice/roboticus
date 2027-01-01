@@ -2,8 +2,8 @@ package pipeline
 
 import (
 	"encoding/json"
-	"kopos/internal/pipeline/perception"
-	"kopos/internal/pipeline/trace"
+	"roboticus/internal/pipeline/perception"
+	"roboticus/internal/pipeline/trace"
 	"testing"
 )
 

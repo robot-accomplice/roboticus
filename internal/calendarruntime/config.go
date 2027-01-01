@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/calendar"
-	"kopos/internal/core"
-	"kopos/internal/freebusy"
-	"kopos/internal/keystore"
-	"kopos/internal/oauth"
+	"roboticus/internal/calendar"
+	"roboticus/internal/core"
+	"roboticus/internal/freebusy"
+	"roboticus/internal/keystore"
+	"roboticus/internal/oauth"
 )
 
 // Settings are the principal's scheduling settings (EA-R13, EA-R14).

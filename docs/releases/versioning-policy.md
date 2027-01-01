@@ -2,7 +2,7 @@
 
 Status: normative.
 
-Kopos follows Semantic Versioning for public release tags and installer-visible
+Roboticus follows Semantic Versioning for public release tags and installer-visible
 versions.
 
 ## Version Meaning

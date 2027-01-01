@@ -5,8 +5,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 )
 
 // appendSlackGatedTools adds the Slack post and reaction tools to the gated set when Slack is

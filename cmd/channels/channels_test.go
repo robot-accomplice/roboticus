@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/channelstate"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/channelstate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 func TestChannelsReadCmds_DoNotUseChannelsAPILoopback(t *testing.T) {

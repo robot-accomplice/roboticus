@@ -7,9 +7,9 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/textutil"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/textutil"
 )
 
 // ContextFootprint is how a turn's context window was spent, by category.

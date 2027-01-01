@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/selfknowledge"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/selfknowledge"
 )
 
 // The structured report must carry the answer and the verdict in FULL.

@@ -5,8 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"kopos/internal/agent/tools"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
 )
 
 type executableProbeTool struct {

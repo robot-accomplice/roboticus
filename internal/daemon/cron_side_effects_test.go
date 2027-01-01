@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/db"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/schedule"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/schedule"
 )
 
 // fakeTool exists so the classification can be exercised against declared RISK rather than against

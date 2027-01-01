@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestDiscoveryToolsDoNotIncrementExplorationStreak(t *testing.T) {

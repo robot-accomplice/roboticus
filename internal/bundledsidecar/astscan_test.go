@@ -16,7 +16,7 @@ import (
 // Every check below resolves against the REAL tree. Checking a registry against another
 // hand-written list would inherit the exact staleness this package exists to prevent.
 
-// scannedRoots are the source roots the gate reads. Everything kopos runs lives under one of
+// scannedRoots are the source roots the gate reads. Everything roboticus runs lives under one of
 // them, so a copy hiding outside both would have to be outside the module.
 var scannedRoots = []string{"internal", "cmd"}
 

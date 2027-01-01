@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"kopos/internal/pathargs"
+	"roboticus/internal/pathargs"
 )
 
 // HardlineRulePrefix starts the rule name ClassifyCall returns when the hardline floor decided a

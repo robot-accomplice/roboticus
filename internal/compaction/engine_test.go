@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // helpEngine builds an engine with the given (possibly nil) ChaffSummarizer.

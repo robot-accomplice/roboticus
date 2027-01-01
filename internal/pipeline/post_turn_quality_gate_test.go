@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/posturn"
-	"kopos/internal/pipeline/trace"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/posturn"
+	"roboticus/internal/pipeline/trace"
 )
 
 // e909f197 <-> memory-gate coupling (Auditor 2026-06-28): the ThreatCautionCeiling fix made the

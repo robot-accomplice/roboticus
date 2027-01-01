@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/testutil"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/testutil"
 )
 
 // TestFinalizeStream_StoresAssistantMessage verifies that FinalizeStream

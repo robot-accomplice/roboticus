@@ -3,7 +3,7 @@ package pipeline
 import (
 	"strings"
 
-	"kopos/internal/session"
+	"roboticus/internal/session"
 )
 
 // The TOTOF continuation artifact (internal/session/reflection_artifact.go) is the

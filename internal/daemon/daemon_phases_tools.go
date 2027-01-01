@@ -10,14 +10,14 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/calendarruntime"
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/keystore"
-	"kopos/internal/security"
+	"roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/calendarruntime"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/keystore"
+	"roboticus/internal/security"
 )
 
 // registerBuiltinTools registers all builtin agent tools onto the registry
@@ -59,7 +59,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	tools.Register(&agenttools.FetchAssetTool{})
 
 	// Agent-invocable mechanic self-repair (user-directed): runs the same shared
-	// database-repair routine as `kopos mechanic --repair`, online-safe on the
+	// database-repair routine as `roboticus mechanic --repair`, online-safe on the
 	// daemon's own connection.
 	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays, cfg.Sessions.RetentionDays, &cfg.Memory.Retention))
 	tools.Register(agenttools.NewListMechanicAuditTool(store))

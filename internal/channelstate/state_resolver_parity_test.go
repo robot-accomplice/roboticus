@@ -4,10 +4,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/mailruntime"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/mailruntime"
 )
 
 // channelByName returns the named channel health row from Channels(), or nil.

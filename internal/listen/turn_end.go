@@ -5,7 +5,7 @@ import (
 	"math"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TurnEndDecision reports whether an utterance appears semantically complete.

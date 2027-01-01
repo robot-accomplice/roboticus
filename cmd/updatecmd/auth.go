@@ -4,14 +4,14 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"kopos/internal/keystore"
-	"kopos/internal/oauth"
+	"roboticus/internal/keystore"
+	"roboticus/internal/oauth"
 )
 
 var authCmd = &cobra.Command{
@@ -69,12 +69,12 @@ var authLoginCmd = &cobra.Command{
               for authorization and stores the resulting tokens.
 
 Examples:
-  kopos auth login openai                      # API key prompt
-  kopos auth login anthropic --oauth           # Provider OAuth PKCE flow
-  kopos auth login google-mail --client-id ... # Mint Gmail refresh token
-  kopos auth login google-calendar             # Mint Google Calendar refresh token
-  kopos auth login google                      # Combined Gmail + Calendar OAuth
-  kopos auth login microsoft-mail              # Microsoft 365 IMAP/SMTP OAuth`,
+  roboticus auth login openai                      # API key prompt
+  roboticus auth login anthropic --oauth           # Provider OAuth PKCE flow
+  roboticus auth login google-mail --client-id ... # Mint Gmail refresh token
+  roboticus auth login google-calendar             # Mint Google Calendar refresh token
+  roboticus auth login google                      # Combined Gmail + Calendar OAuth
+  roboticus auth login microsoft-mail              # Microsoft 365 IMAP/SMTP OAuth`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		provider := args[0]
@@ -197,7 +197,7 @@ func storeProviderKey(provider, key string) error {
 
 func init() {
 	authLoginCmd.Flags().Bool("oauth", false, "Use OAuth PKCE flow instead of API key")
-	authLoginCmd.Flags().String("client-id", "", "OAuth client ID (overrides kopos.toml oauth2_client_id for mail/calendar)")
+	authLoginCmd.Flags().String("client-id", "", "OAuth client ID (overrides roboticus.toml oauth2_client_id for mail/calendar)")
 	authLoginCmd.Flags().Int("port", 18788, "Local callback port for OAuth PKCE redirect")
 	authLoginCmd.Flags().String("account", "", "Named email account (stores email_<account>_oauth2_* secrets)")
 	authCmd.AddCommand(authStatusCmd)

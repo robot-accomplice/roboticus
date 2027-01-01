@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // schedulerSource is the narrow, consumer-declared port the scheduler provider

@@ -1,13 +1,13 @@
 // Code organization: part of package configcmd, split from setup.go by responsibility (the
-// generated kopos.toml text) to honor the ~500-line cap.
+// generated roboticus.toml text) to honor the ~500-line cap.
 package configcmd
 
 import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // localChatHostTOML returns the [models.local_chat_host] block that turns on the

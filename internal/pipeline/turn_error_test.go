@@ -5,11 +5,11 @@ import (
 	"errors"
 	"testing"
 
-	"kopos/internal/agent"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/testutil"
 )
 
 // failingExecutor fails INSIDE the ReAct loop, which is where the failures that matter happen: after

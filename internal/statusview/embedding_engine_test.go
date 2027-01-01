@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // TestReadAgentStatus_ReportsEmbeddingEngine pins that status surfaces the

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 func (mr *Retriever) retrieveProceduralMemory(ctx context.Context, query string, mode RetrievalMode, budgetTokens int) string {

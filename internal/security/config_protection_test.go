@@ -3,8 +3,8 @@ package security
 import "testing"
 
 func TestReferencesProtectedConfigFile(t *testing.T) {
-	if !ReferencesProtectedConfigFile(`{"path":"kopos.toml"}`) {
-		t.Fatal("expected kopos.toml to be recognized as protected config")
+	if !ReferencesProtectedConfigFile(`{"path":"roboticus.toml"}`) {
+		t.Fatal("expected roboticus.toml to be recognized as protected config")
 	}
 	if ReferencesProtectedConfigFile(`{"path":"notes.txt"}`) {
 		t.Fatal("did not expect notes.txt to be recognized as protected config")

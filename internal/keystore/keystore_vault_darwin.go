@@ -14,7 +14,7 @@ import (
 
 const (
 	// keychainService names the Keychain item. The account is the keystore path.
-	keychainService = "kopos-keystore-master-key"
+	keychainService = "roboticus-keystore-master-key"
 	// keychainItemNotFound is the exit code of `security` when no item matches (errSecItemNotFound).
 	keychainItemNotFound = 44
 	// keychainTimeout bounds a call that may wait on an unlock prompt nobody can answer.
@@ -76,7 +76,7 @@ func (v keychainVault) Load(account string) (string, bool, error) {
 //     send the item to the default keychain. Only the read-back proves the key is stored.
 func (v keychainVault) Store(account, key string) error {
 	if _, _, err := v.run("default-keychain", "-d", "user"); err != nil {
-		return fmt.Errorf("no default Keychain for this user (%v); set KOPOS_MASTER_KEY to run without one", err)
+		return fmt.Errorf("no default Keychain for this user (%v); set ROBOTICUS_MASTER_KEY to run without one", err)
 	}
 	if strings.ContainsAny(account, "\"\\\n") {
 		return fmt.Errorf("keychain account %q has a quote, a backslash or a line break", account)

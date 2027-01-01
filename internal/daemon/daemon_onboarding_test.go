@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/pipeline"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline"
 )
 
 // The /grant gate must resolve authority from the OPERATOR's security config, not

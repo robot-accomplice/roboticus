@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/testutil/jsonshape"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil/jsonshape"
 )
 
 // The turn detail read models feed the dashboard turn inspector and the

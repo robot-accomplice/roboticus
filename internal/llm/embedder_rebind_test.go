@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // testEmbeddingClient builds a client with a caller-supplied http.Client and

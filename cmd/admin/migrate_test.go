@@ -2,12 +2,12 @@ package admin
 
 import (
 	"encoding/json"
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestExportWorkspaceWritesManifestAndArtifacts(t *testing.T) {
@@ -20,13 +20,13 @@ func TestExportWorkspaceWritesManifestAndArtifacts(t *testing.T) {
 	}
 
 	cfg := core.DefaultConfig()
-	cfg.Database.Path = filepath.Join(home, "data", "kopos.db")
+	cfg.Database.Path = filepath.Join(home, "data", "roboticus.db")
 	cfg.Skills.Directory = filepath.Join(home, "skills")
 	cfg.Personality.OSPath = filepath.Join(home, "personality", "os.md")
 	cfg.Personality.FirmwarePath = filepath.Join(home, "personality", "firmware.md")
 	cfg.Personality.OperatorPath = filepath.Join(home, "personality", "operator.md")
 
-	mustWriteFile(t, core.ConfigFilePath(), []byte("name = 'kopos'\n"))
+	mustWriteFile(t, core.ConfigFilePath(), []byte("name = 'roboticus'\n"))
 	mustWriteFile(t, filepath.Join(cfgDir, "providers.toml"), []byte("[providers]\n"))
 	mustWriteFile(t, filepath.Join(cfgDir, "keystore.enc"), []byte("encrypted"))
 	mustWriteFile(t, cfg.Database.Path, []byte("sqlite-data"))
@@ -40,11 +40,11 @@ func TestExportWorkspaceWritesManifestAndArtifacts(t *testing.T) {
 		t.Fatalf("exportWorkspace: %v", err)
 	}
 
-	assertFileExists(t, filepath.Join(target, "kopos.toml"))
+	assertFileExists(t, filepath.Join(target, "roboticus.toml"))
 	assertFileExists(t, filepath.Join(target, "providers.toml"))
 	assertFileExists(t, filepath.Join(target, "keystore.enc"))
 	assertFileExists(t, filepath.Join(target, "skills", "greet.toml"))
-	assertFileExists(t, filepath.Join(target, "kopos.db"))
+	assertFileExists(t, filepath.Join(target, "roboticus.db"))
 	assertFileExists(t, filepath.Join(target, "personality", "os.md"))
 
 	data, err := os.ReadFile(filepath.Join(target, "migration_manifest.json"))
@@ -65,17 +65,17 @@ func TestImportWorkspaceCopiesArtifacts(t *testing.T) {
 	testutil.SetHome(t, home)
 
 	cfg := core.DefaultConfig()
-	cfg.Database.Path = filepath.Join(home, "runtime", "kopos.db")
+	cfg.Database.Path = filepath.Join(home, "runtime", "roboticus.db")
 	cfg.Skills.Directory = filepath.Join(home, "runtime-skills")
 	cfg.Personality.OSPath = filepath.Join(home, "runtime", "os.md")
 	cfg.Personality.FirmwarePath = filepath.Join(home, "runtime", "firmware.md")
 	cfg.Personality.OperatorPath = filepath.Join(home, "runtime", "operator.md")
 
 	source := filepath.Join(home, "import-source")
-	mustWriteFile(t, filepath.Join(source, "kopos.toml"), []byte("name = 'imported'\n"))
+	mustWriteFile(t, filepath.Join(source, "roboticus.toml"), []byte("name = 'imported'\n"))
 	mustWriteFile(t, filepath.Join(source, "providers.toml"), []byte("[providers]\n"))
 	mustWriteFile(t, filepath.Join(source, "keystore.enc"), []byte("encrypted"))
-	mustWriteFile(t, filepath.Join(source, "kopos.db"), []byte("sqlite-data"))
+	mustWriteFile(t, filepath.Join(source, "roboticus.db"), []byte("sqlite-data"))
 	mustWriteFile(t, filepath.Join(source, "skills", "greet.toml"), []byte("name='greet'\n"))
 	mustWriteFile(t, filepath.Join(source, "personality", "os.md"), []byte("os"))
 	mustWriteFile(t, filepath.Join(source, "personality", "firmware.md"), []byte("firmware"))
@@ -98,9 +98,9 @@ func TestImportWorkspaceRespectsOverwriteSafety(t *testing.T) {
 	testutil.SetHome(t, home)
 
 	cfg := core.DefaultConfig()
-	cfg.Database.Path = filepath.Join(home, "runtime", "kopos.db")
+	cfg.Database.Path = filepath.Join(home, "runtime", "roboticus.db")
 	source := filepath.Join(home, "import-source")
-	mustWriteFile(t, filepath.Join(source, "kopos.db"), []byte("sqlite-data"))
+	mustWriteFile(t, filepath.Join(source, "roboticus.db"), []byte("sqlite-data"))
 	mustWriteFile(t, cfg.Database.Path, []byte("existing"))
 
 	err := importWorkspace(source, cfg, []string{"sessions"}, false)

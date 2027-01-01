@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/db"
-	"kopos/internal/textutil"
+	"roboticus/internal/db"
+	"roboticus/internal/textutil"
 )
 
 func ReadRecommendations(ctx context.Context, store *db.Store, period string) (map[string]any, error) {

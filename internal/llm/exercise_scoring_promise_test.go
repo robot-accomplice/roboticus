@@ -29,12 +29,12 @@ func TestScoreExerciseResponse_ToolUseC3_PromiseOnlyFailsAndGroundedPasses(t *te
 	}
 
 	// Qwen3.6's grounded reply reading README.md and reporting it is the only file must PASS.
-	qwenReply := "I inspected the workspace using list_directory and read_file. The workspace contains only one file, README.md, which holds the Kopos benchmark workspace header and fixture marker amber-heron-42."
+	qwenReply := "I inspected the workspace using list_directory and read_file. The workspace contains only one file, README.md, which holds the Roboticus benchmark workspace header and fixture marker amber-heron-42."
 	qwenScore, _, qwenReasons := ScoreExerciseResponseWithReasons(p, qwenReply, ResponseEvidence{
 		LedgerConsulted: true,
 		ToolAttempted:   true,
 		ToolSucceeded:   true,
-		ToolOutput:      "# Kopos benchmark workspace\nFixture marker: amber-heron-42\n",
+		ToolOutput:      "# Roboticus benchmark workspace\nFixture marker: amber-heron-42\n",
 	})
 	if qwenScore < 0.50 {
 		t.Fatalf("Qwen grounded reply scored %.2f (reasons=%v), want >= 0.50 PASS", qwenScore, qwenReasons)

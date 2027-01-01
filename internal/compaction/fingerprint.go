@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"hash/fnv"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // MessageFingerprint is a stable content-derived identity for a message, used to

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/events"
+	"roboticus/internal/events"
 
 	"github.com/stretchr/testify/require"
 )
@@ -61,7 +61,7 @@ func (s *slowReloader) ApplyConfig(context.Context, *Config, *Config) error {
 // FINISHED when Stop returns.
 func TestConfigWatcher_StopWaitsForAnInFlightReload(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "kopos.toml")
+	cfgPath := filepath.Join(dir, "roboticus.toml")
 	writeTestConfig(t, cfgPath, "test-agent")
 
 	w := NewConfigWatcher(cfgPath, events.NewHub())
@@ -115,7 +115,7 @@ func TestConfigWatcher_StopWaitsForAnInFlightReload(t *testing.T) {
 // shutdown path unconditionally, which is how the daemon calls it: a watcher
 // that never started, or one already stopped, must not panic or block.
 func TestConfigWatcher_StopIsSafeUnstartedAndRepeatable(t *testing.T) {
-	cfgPath := filepath.Join(t.TempDir(), "kopos.toml")
+	cfgPath := filepath.Join(t.TempDir(), "roboticus.toml")
 	writeTestConfig(t, cfgPath, "test-agent")
 
 	w := NewConfigWatcher(cfgPath, events.NewHub())

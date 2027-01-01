@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/compaction"
-	"kopos/internal/llm"
+	"roboticus/internal/compaction"
+	"roboticus/internal/llm"
 )
 
 // WHY THESE TESTS EXIST. A local inference server reuses its saved prompt only up to the first byte

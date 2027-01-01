@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 var (

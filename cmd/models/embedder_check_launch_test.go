@@ -3,7 +3,7 @@ package models
 import (
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // embedder-check launches the bundled embedder itself only when that is what the operator

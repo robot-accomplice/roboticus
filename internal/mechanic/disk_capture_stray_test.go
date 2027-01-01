@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // Stranded media-capture scratch dirs are the first reclaim class that lives
@@ -74,7 +74,7 @@ func TestGatherStrandedCaptureDirs_SparesTheCaptureStillRunning(t *testing.T) {
 func TestGatherStrandedCaptureDirs_TouchesNothingItDidNotCreate(t *testing.T) {
 	root := t.TempDir()
 	mkCaptureDir(t, root, "some-other-program-cache", 72*time.Hour, nil)
-	mkCaptureDir(t, root, "kopos", 72*time.Hour, nil) // prefix-adjacent, not ours
+	mkCaptureDir(t, root, "roboticus", 72*time.Hour, nil) // prefix-adjacent, not ours
 	if err := os.WriteFile(filepath.Join(root, core.CaptureTempPrefix+"loose-file"), []byte("x"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}

@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 func TestSessionSummary_PromotedOnArchival(t *testing.T) {
@@ -76,7 +76,7 @@ func TestWorkingMemoryRetrievalPrefersRelevantOlderEntries(t *testing.T) {
 		`INSERT INTO sessions (id, agent_id, status) VALUES (?, 'test', 'active')`, sessionID)
 
 	entries := []string{
-		"Count: 37 markdown files. Method: glob_files under /Users/operator/code/kopos/docs.",
+		"Count: 37 markdown files. Method: glob_files under /Users/operator/code/roboticus/docs.",
 		"Release roadmap files found: plans/v1.0.5-roadmap.md, plans/v1.0.6-roadmap.md, plans/v1.0.7-behavior-hardening-roadmap.md.",
 		"By the way answer: ROVER is Retrieve, Orient, Validate, Execute, Reflect.",
 		"READY",

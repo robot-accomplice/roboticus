@@ -5,9 +5,9 @@ import (
 	"os"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/mail"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/mail"
 )
 
 const (

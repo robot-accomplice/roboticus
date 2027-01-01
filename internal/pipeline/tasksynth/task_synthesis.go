@@ -1,9 +1,9 @@
 package tasksynth
 
 import (
-	"kopos/internal/pipeline/artifacts"
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/pipeline/artifacts"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/turntext"
 	"strings"
 
 	"github.com/rs/zerolog/log"

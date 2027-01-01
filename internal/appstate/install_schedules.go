@@ -11,10 +11,10 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"kopos/internal/configstate"
-	"kopos/internal/core"
-	"kopos/internal/cronstate"
-	"kopos/internal/db"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
+	"roboticus/internal/cronstate"
+	"roboticus/internal/db"
 )
 
 // scheduleFile is one app-bundled schedules/*.toml. requires_feature names a

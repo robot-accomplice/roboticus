@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/modelbench"
+	"roboticus/internal/modelbench"
 )
 
 // comparisonQualityCells must not present an UNMEASURED model as a failing one.

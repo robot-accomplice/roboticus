@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // The per-turn dynamic grounding tail (Local time, proof obligations, capability snapshot)

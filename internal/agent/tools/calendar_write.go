@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"kopos/internal/calendar"
+	"roboticus/internal/calendar"
 )
 
 // engineUIDSuffix marks an event the engine created. calendar.Client.UpdateEvent replaces the whole
@@ -18,7 +18,7 @@ import (
 // update and cancel tools act only on events that carry this suffix and hold no organizer and no
 // attendees. The suffix is a marker, not proof: anyone with write access to the calendar can set
 // it. An invitation from an outside party always carries an ORGANIZER, so that check refuses it.
-const engineUIDSuffix = "@engine.kopos"
+const engineUIDSuffix = "@engine.roboticus"
 
 func isEngineCreated(ev calendar.Event) bool { return strings.HasSuffix(ev.UID, engineUIDSuffix) }
 

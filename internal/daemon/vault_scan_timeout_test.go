@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 // wedgedVaultDir returns a vault directory containing a FIFO named like a markdown note.

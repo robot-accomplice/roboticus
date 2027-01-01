@@ -11,7 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // The session read models are what the dashboard and every REST and WebSocket client render.

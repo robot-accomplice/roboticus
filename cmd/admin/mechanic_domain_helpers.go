@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/mechanic"
+	"roboticus/internal/core"
+	"roboticus/internal/mechanic"
 )
 
 // mechanicProposalIndent indents a proposal detail line under its domain row.

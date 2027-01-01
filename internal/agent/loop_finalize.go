@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
 )
 
 // finalizeContent returns the turn's reply. The model writes every reply: when this turn committed

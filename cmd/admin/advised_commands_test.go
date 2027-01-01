@@ -9,20 +9,20 @@ import (
 )
 
 // advisedMechanicSubcommand finds every place the codebase tells an operator to RUN a mechanic
-// subcommand, e.g. "run `kopos mechanic repair` to heal" or "apply via `kopos mechanic
+// subcommand, e.g. "run `roboticus mechanic repair` to heal" or "apply via `roboticus mechanic
 // repair`".
 //
 // Deliberately keyed on an imperative lead-in rather than matching the bare command anywhere. Prose
-// that records history - "it was formerly `kopos mechanic defrag --mode=code`" - is accurate and
+// that records history - "it was formerly `roboticus mechanic defrag --mode=code`" - is accurate and
 // must not be flagged; a guard that fails on true statements gets suppressed rather than obeyed.
 var advisedMechanicSubcommand = regexp.MustCompile(
-	"(?:run|running|via|apply via|applies via|use) `kopos mechanic ([a-z][a-z-]*)`")
+	"(?:run|running|via|apply via|applies via|use) `roboticus mechanic ([a-z][a-z-]*)`")
 
 // Operator-facing advice must name a command that actually exists.
 //
 // WHY THIS MATTERS: the per-domain mechanic subcommands (config-repair, autonomic, workspace,
 // plugins-skills, security) were folded into `check` and `repair`, but the daemon heartbeat kept
-// telling operators to run `kopos mechanic config-repair`. That command was gone. Invoking the
+// telling operators to run `roboticus mechanic config-repair`. That command was gone. Invoking the
 // advised string fell through to plain diagnostics and reported everything healthy, so the operator's
 // reasonable conclusion was that the finding had resolved itself — while the invalid config value the
 // heartbeat had detected went on capping every autonomous turn at a tenth of its intended budget.
@@ -72,7 +72,7 @@ func TestAdvisedMechanicCommandsExist(t *testing.T) {
 	}
 	for sub, files := range found {
 		if !registered[sub] {
-			t.Errorf("advice names `kopos mechanic %s`, which is not a registered subcommand (advised in: %s); "+
+			t.Errorf("advice names `roboticus mechanic %s`, which is not a registered subcommand (advised in: %s); "+
 				"registered are %v", sub, strings.Join(files, ", "), keysOf(registered))
 		}
 	}

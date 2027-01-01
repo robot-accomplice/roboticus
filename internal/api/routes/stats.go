@@ -3,11 +3,11 @@ package routes
 import (
 	"net/http"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/routingview"
-	"kopos/internal/statsview"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/routingview"
+	"roboticus/internal/statsview"
 )
 
 // GetCosts returns per-request cost rows for the dashboard cost table and charts.

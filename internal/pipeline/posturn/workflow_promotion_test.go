@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/agent"
-	agentmemory "kopos/internal/agent/memory"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent"
+	agentmemory "roboticus/internal/agent/memory"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 // testDiagFlushTimeout bounds the diagnostics event write, as the pipeline flush timeout does.

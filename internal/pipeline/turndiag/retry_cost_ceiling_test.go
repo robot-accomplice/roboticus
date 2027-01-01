@@ -3,7 +3,7 @@ package turndiag
 import (
 	"testing"
 
-	"kopos/internal/pipeline/guards"
+	"roboticus/internal/pipeline/guards"
 )
 
 // finishAttempt drives the recorder through one model attempt the way the

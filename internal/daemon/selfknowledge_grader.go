@@ -18,11 +18,11 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/llm"
-	"kopos/internal/productknowledge"
-	"kopos/internal/selfknowledge"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/llm"
+	"roboticus/internal/productknowledge"
+	"roboticus/internal/selfknowledge"
 )
 
 const (
@@ -84,7 +84,7 @@ type configAnswerer struct {
 // right row in front of it and declined to claim it, which is a framing failure in what we handed
 // it, not a knowledge failure. Shaping the evidence is the fix; a guard that rewrote the refusal
 // would have hidden it.
-const configAnswerSystemPrompt = "You are Kopos answering an operator's question about your own configuration. " +
+const configAnswerSystemPrompt = "You are Roboticus answering an operator's question about your own configuration. " +
 	"Answer ONLY from the provided source excerpts.\n\n" +
 	"HOW TO READ THE EXCERPTS: the configuration reference lists each setting by its BARE key inside a table row, " +
 	"under a heading naming its section. A row for `name` under the heading `[agent]` IS the setting `agent.name`. " +

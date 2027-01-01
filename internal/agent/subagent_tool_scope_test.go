@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/ledgervocab"
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/ledgervocab"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 // mailSendFixtureTool stands in for a "mail send" tool: no production mail tool exists (mail is a

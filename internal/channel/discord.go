@@ -12,8 +12,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/httpx"
-	"kopos/internal/textutil"
+	"roboticus/internal/httpx"
+	"roboticus/internal/textutil"
 )
 
 const (

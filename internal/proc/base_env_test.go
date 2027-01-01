@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/proc"
+	"roboticus/internal/proc"
 )
 
 // A child that must not see the daemon's secrets (an MCP server, KOP-313) is started from a

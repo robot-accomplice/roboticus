@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/compaction"
-	"kopos/internal/llm"
+	"roboticus/internal/compaction"
+	"roboticus/internal/llm"
 )
 
 // answer_fidelity_soak_test.go — the agent-side half of the answer-fidelity

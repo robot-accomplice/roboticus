@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"sync"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 // Tool is the interface every agent tool must implement.

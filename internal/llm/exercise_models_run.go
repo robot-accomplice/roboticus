@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	hostsampler "kopos/internal/hostresources/sampler"
-	"kopos/internal/modelstate"
+	hostsampler "roboticus/internal/hostresources/sampler"
+	"roboticus/internal/modelstate"
 	"strings"
 	"time"
 )

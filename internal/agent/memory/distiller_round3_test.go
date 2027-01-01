@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 func TestServiceDistiller_SystemUserSplitAndNoiseSkip(t *testing.T) {

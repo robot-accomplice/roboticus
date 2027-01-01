@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 func TestServiceDistiller_IntegrationWithMockLLM(t *testing.T) {

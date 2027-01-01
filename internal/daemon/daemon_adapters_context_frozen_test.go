@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent"
-	"kopos/internal/session"
+	"roboticus/internal/agent"
+	"roboticus/internal/session"
 )
 
 // The daemon prompt build must key the ## Tool Use discovery orders on whether the session's

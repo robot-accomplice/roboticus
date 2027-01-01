@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // The loop is the only hop between operator config and the bash tool. If it drops the fields,

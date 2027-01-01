@@ -3,8 +3,8 @@ package policy
 import (
 	"testing"
 
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 )
 
 // Jon, 2026-11-17: "Only the operator may instruct the EA to do anything." The confused deputy:

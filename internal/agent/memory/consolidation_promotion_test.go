@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 // TestDedupWithinTier_PreservesDistinctLoadBearingToken reproduces A6: two entries

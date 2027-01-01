@@ -8,7 +8,7 @@ import (
 	"image/jpeg"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func makeSyntheticFrame(t *testing.T, patchX, patchY int) []byte {

@@ -240,12 +240,12 @@ func TestScoreCodingResponseWithEvidenceRecordsBrokenArtifactProof(t *testing.T)
 }
 
 func TestCodeArtifactCommandEnvIsIsolated(t *testing.T) {
-	t.Setenv("KOPOS_SECRET_SHOULD_NOT_LEAK", "do-not-inherit")
+	t.Setenv("ROBOTICUS_SECRET_SHOULD_NOT_LEAK", "do-not-inherit")
 
 	dir := t.TempDir()
 	env := codeArtifactCommandEnv(dir)
 	joined := "\n" + strings.Join(env, "\n") + "\n"
-	if strings.Contains(joined, "KOPOS_SECRET_SHOULD_NOT_LEAK=") {
+	if strings.Contains(joined, "ROBOTICUS_SECRET_SHOULD_NOT_LEAK=") {
 		t.Fatalf("artifact runner inherited unrelated process environment: %q", joined)
 	}
 	for _, want := range []string{

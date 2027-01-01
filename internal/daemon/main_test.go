@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // isolatedHome is the temp home every test in this package resolves through core.homeDir.
@@ -17,15 +17,15 @@ var isolatedHome string
 //
 // Most daemon tests build their config from core.DefaultConfig(), which derives the workspace,
 // log dir, providers file, wallet and plugins paths from the home directory. Without this, a
-// daemon boot under `go test` read and wrote the developer's real ~/.kopos (the PR 561 local-ci
-// log shows "workspace: /Users/<user>/.kopos/workspace" from TestDaemon_* boots). One package-level
+// daemon boot under `go test` read and wrote the developer's real ~/.roboticus (the PR 561 local-ci
+// log shows "workspace: /Users/<user>/.roboticus/workspace" from TestDaemon_* boots). One package-level
 // redirect covers every such test; a per-test testutil.SetHome would need to be repeated in
 // dozens of files and a new test that forgets it would leak again.
 //
 // core.SetHomeDirOverride is used directly because testutil.SetHome needs a testing.TB, which
 // TestMain does not have. The override is platform-agnostic, so this isolates on Windows too.
 func TestMain(m *testing.M) {
-	home, err := os.MkdirTemp("", "kopos-daemon-test-home-")
+	home, err := os.MkdirTemp("", "roboticus-daemon-test-home-")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "daemon tests: create temp home: %v\n", err)
 		os.Exit(1)

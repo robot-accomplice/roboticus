@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/pipeline/turnpolicy"
-	"kopos/internal/session"
+	"roboticus/internal/pipeline/turnpolicy"
+	"roboticus/internal/session"
 )
 
 // RECORDED (suite at 15750958, web_chat_stream_liveness, turn 829ce31f). "Reply in one short sentence

@@ -8,8 +8,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/hardware"
-	"kopos/internal/llm"
+	"roboticus/internal/hardware"
+	"roboticus/internal/llm"
 )
 
 // gpuAutoProvisionTimeout bounds the background GPU-binary fetch+extract. Matches the mechanic's

@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // ProvisionEmbedder triggers a live embedder reprovision: it pulls the local

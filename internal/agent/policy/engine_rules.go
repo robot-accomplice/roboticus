@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/pathargs"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/pathargs"
 )
 
 // --- Rule: Authority Level Gating ---
@@ -69,7 +69,7 @@ func EvaluateDirectStage(claim *core.SecurityClaim, risk tools.RiskLevel, readOn
 // CheckProtectedPath checks a single path candidate against the policy engine's protected
 // path patterns (including operator-only write-protected files like FIRMWARE.toml) and
 // traversal rules. Shared by pathProtectionRule and direct file-write stages so direct
-// writes cannot bypass .env / kopos.toml / wallet.json / FIRMWARE.toml protection (#451).
+// writes cannot bypass .env / roboticus.toml / wallet.json / FIRMWARE.toml protection (#451).
 func CheckProtectedPath(candidate string) DecisionResult {
 	lower := strings.ToLower(candidate)
 	for _, pattern := range protectedPatterns {
@@ -136,7 +136,7 @@ func (r *pathProtectionRule) Name() string  { return "path_protection" }
 func (r *pathProtectionRule) Priority() int { return 4 }
 
 var protectedPatterns = []string{
-	".env", ".ssh", "/etc/", "wallet.json", "kopos.toml",
+	".env", ".ssh", "/etc/", "wallet.json", "roboticus.toml",
 	"config-overrides.toml",
 }
 

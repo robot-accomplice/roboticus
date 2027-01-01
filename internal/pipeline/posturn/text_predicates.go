@@ -3,8 +3,8 @@ package posturn
 import (
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/turntext"
 )
 
 // Lifted verbatim from guards_truthfulness.go (deleted with the guards/verifier).

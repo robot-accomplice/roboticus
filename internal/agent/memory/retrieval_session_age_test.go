@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 func TestSelectMode_FreshSessionIsTreatedAsRecent(t *testing.T) {

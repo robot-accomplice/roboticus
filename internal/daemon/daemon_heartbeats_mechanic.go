@@ -9,8 +9,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/mechanic"
+	"roboticus/internal/core"
+	"roboticus/internal/mechanic"
 )
 
 // reportConfigRepairsAvailable runs the single-source config-repair detector
@@ -60,7 +60,7 @@ func (d *Daemon) reportConfigRepairsAvailable(ctx context.Context) string {
 		Int("count", len(repairs)).
 		Strs("fields", fields).
 		Str("path", d.configPath).
-		Msg("config_repair: invalid persisted config values found; run `kopos mechanic repair` to heal (prompt-first; heartbeat does not auto-rewrite)")
+		Msg("config_repair: invalid persisted config values found; run `roboticus mechanic repair` to heal (prompt-first; heartbeat does not auto-rewrite)")
 	return fmt.Sprintf("%d (%s)", len(repairs), strings.Join(fields, ","))
 }
 
@@ -68,7 +68,7 @@ func (d *Daemon) reportConfigRepairsAvailable(ctx context.Context) string {
 // turn_diagnostics and returns a short summary when the mechanic CONCLUDES a self-heal
 // (e.g. a memory-pressure ctx_size reduction). REPORT-ONLY: the autonomic domain rewrites
 // config, so the heartbeat surfaces the recommendation but never applies it (prompt-first);
-// the operator applies via `kopos mechanic repair`. An empty config path / store /
+// the operator applies via `roboticus mechanic repair`. An empty config path / store /
 // config, or a healthy host, returns "".
 func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 	if strings.TrimSpace(d.configPath) == "" || d.store == nil || d.cfg == nil {
@@ -99,7 +99,7 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 				Int("current_ctx", rec.CurrentCtxSize).
 				Int("proposed_ctx", rec.ProposedCtxSize).
 				Str("evidence", rec.Evidence).
-				Msg("autonomic: memory-pressure self-heal recommended; run `kopos mechanic repair` to apply (prompt-first; heartbeat does not auto-apply)")
+				Msg("autonomic: memory-pressure self-heal recommended; run `roboticus mechanic repair` to apply (prompt-first; heartbeat does not auto-apply)")
 			parts = append(parts, fmt.Sprintf("ctx_size %d->%d", rec.CurrentCtxSize, rec.ProposedCtxSize))
 		case mechanic.ToolSearchReductionRecommendation:
 			log.Warn().
@@ -107,7 +107,7 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 				Int("current_top_k", rec.CurrentTopK).
 				Int("proposed_top_k", rec.ProposedTopK).
 				Str("evidence", rec.Evidence).
-				Msg("autonomic: tool-surface bloat self-heal recommended; run `kopos mechanic repair` to apply (prompt-first; heartbeat does not auto-apply)")
+				Msg("autonomic: tool-surface bloat self-heal recommended; run `roboticus mechanic repair` to apply (prompt-first; heartbeat does not auto-apply)")
 			parts = append(parts, fmt.Sprintf("top_k %d->%d", rec.CurrentTopK, rec.ProposedTopK))
 		case mechanic.CapabilityAnalysis:
 			// A configured external capability that cannot work: an expired grant, an MCP server
@@ -126,7 +126,7 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 				Strs("inert_mcp_servers", rec.InertMCP).
 				Strs("orphaned_admissions", rec.OrphanedAdmits).
 				Str("exposed_bind", rec.ExposedBind).
-				Msg("capability: configured capabilities that cannot currently work; run `kopos mechanic check` for the detail")
+				Msg("capability: configured capabilities that cannot currently work; run `roboticus mechanic check` for the detail")
 			parts = append(parts, fmt.Sprintf("capability_findings=%d", n))
 		case mechanic.WiringAnalysis:
 			// The wiring domain was already in the heartbeat's domain list, and its findings were
@@ -140,7 +140,7 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 				Strs("inert_features", rec.InertFeatures).
 				Strs("inert_tool_gates", rec.InertToolGates).
 				Int("instance_turns", rec.InstanceTurns).
-				Msg("wiring: configured-but-inert findings; run `kopos mechanic check` for the detail (prompt-first; the mechanic does not edit security posture on the operator's behalf)")
+				Msg("wiring: configured-but-inert findings; run `roboticus mechanic check` for the detail (prompt-first; the mechanic does not edit security posture on the operator's behalf)")
 			if n := len(rec.InertFeatures); n > 0 {
 				parts = append(parts, fmt.Sprintf("inert_features=%d", n))
 			}
@@ -198,7 +198,7 @@ func (d *Daemon) reportDiskReclaimAvailable(ctx context.Context) string {
 	log.Warn().
 		Int("candidates", candidates).
 		Int64("bytes", bytes).
-		Msg("disk_reclaim: stale safety/undo artifacts are reclaimable; run `kopos mechanic --repair` to reclaim (prompt-first; heartbeat does not delete)")
+		Msg("disk_reclaim: stale safety/undo artifacts are reclaimable; run `roboticus mechanic --repair` to reclaim (prompt-first; heartbeat does not delete)")
 	return fmt.Sprintf("%s across %d artifact(s)", mechanic.HumanizeReclaimBytes(bytes), candidates)
 }
 
@@ -210,7 +210,7 @@ func (d *Daemon) reportDiskReclaimAvailable(ctx context.Context) string {
 // risk-tiered choke point in RunMechanic (Apply=false) is what guarantees the
 // propose-tier workspace domain is not applied here. An empty workspace path
 // (embedded/test boot) or a clean workspace returns "". No judge here: its timed-out
-// calls took the model slot each cycle. Only `kopos mechanic` runs the judge.
+// calls took the model slot each cycle. Only `roboticus mechanic` runs the judge.
 func (d *Daemon) reportWorkspaceDetritusAvailable(ctx context.Context) string {
 	root := strings.TrimSpace(d.cfg.Agent.Workspace)
 	if root == "" {
@@ -243,7 +243,7 @@ func (d *Daemon) reportWorkspaceDetritusAvailable(ctx context.Context) string {
 	log.Warn().
 		Int("count", count).
 		Str("workspace", root).
-		Msg("workspace_tidy: unambiguous detritus found; run `kopos mechanic repair` to quarantine (prompt-first; heartbeat does not move files)")
+		Msg("workspace_tidy: unambiguous detritus found; run `roboticus mechanic repair` to quarantine (prompt-first; heartbeat does not move files)")
 	return fmt.Sprintf("%d", count)
 }
 
@@ -281,7 +281,7 @@ func (d *Daemon) reportPluginsSkillsAvailable(ctx context.Context) string {
 	}
 	log.Warn().
 		Int("count", count).
-		Msg("plugins_skills: dead plugins or stale skills found; run `kopos mechanic repair` to reconcile (prompt-first; heartbeat does not act)")
+		Msg("plugins_skills: dead plugins or stale skills found; run `roboticus mechanic repair` to reconcile (prompt-first; heartbeat does not act)")
 	return fmt.Sprintf("%d", count)
 }
 
@@ -290,7 +290,7 @@ func (d *Daemon) reportPluginsSkillsAvailable(ctx context.Context) string {
 // exist. REPORT-ONLY on the HEARTBEAT by the runner's risk-tiered choke point: the
 // security domain is TierProposeOnly, so with Apply=false it writes NOTHING here.
 // The domain itself is not report-only - on an operator-confirmed
-// `kopos mechanic repair` it applies the safe posture repairs (normalize,
+// `roboticus mechanic repair` it applies the safe posture repairs (normalize,
 // tighten, enable) through the backup-first config writer, leaving MANUAL findings
 // for review. The heartbeat is the choke point, not the capability. Returns "" when none.
 func (d *Daemon) reportSecurityFindingsAvailable(ctx context.Context) string {
@@ -317,7 +317,7 @@ func (d *Daemon) reportSecurityFindingsAvailable(ctx context.Context) string {
 	}
 	log.Warn().
 		Int("count", count).
-		Msg("security_audit: posture findings detected; run `kopos mechanic repair` to review and apply (prompt-first, backup-first; safe posture repairs are applied on your confirmation, findings needing judgement are left for you)")
+		Msg("security_audit: posture findings detected; run `roboticus mechanic repair` to review and apply (prompt-first, backup-first; safe posture repairs are applied on your confirmation, findings needing judgement are left for you)")
 	return fmt.Sprintf("%d", count)
 }
 
@@ -326,7 +326,7 @@ func (d *Daemon) reportSecurityFindingsAvailable(ctx context.Context) string {
 //
 // This hook is the fix for the domain having been daemon-invisible (KOP-115 (#349)). It was implemented,
 // wired into the CLI, and listed in ReportableDomains, but nothing in the daemon ever invoked it, so
-// for any operator who never ran `kopos mechanic check` the entire detection half of the
+// for any operator who never ran `roboticus mechanic check` the entire detection half of the
 // scratchpad lifecycle did not exist: pads orphaned by a deleted session are immortal (the expiry
 // sweep joins sessions, so no join means no expiry), and the archived backlog grows without bound.
 //
@@ -335,7 +335,7 @@ func (d *Daemon) reportSecurityFindingsAvailable(ctx context.Context) string {
 // unavailable, and the domain still DETECTS the backlog in that case rather than going quiet.
 //
 // REPORT-ONLY: the repairs move and delete rows, so prompt-first forbids the heartbeat from acting
-// (Apply=false is the choke point); the operator applies via `kopos mechanic repair`.
+// (Apply=false is the choke point); the operator applies via `roboticus mechanic repair`.
 func (d *Daemon) reportScratchpadAvailable(ctx context.Context) string {
 	if d.store == nil || d.cfg == nil {
 		return ""
@@ -402,7 +402,7 @@ func (d *Daemon) reportScratchpadAvailable(ctx context.Context) string {
 			Int("reclaimable_husks", analysis.ReclaimableHusks).
 			Int("malformed_tag_pads", analysis.MalformedTagPads).
 			Int("archive_retention_days", analysis.ArchiveRetentionDay).
-			Msg("scratchpad: stuck lifecycle state found; run `kopos mechanic repair` to repair (prompt-first; the heartbeat does not move or delete rows)")
+			Msg("scratchpad: stuck lifecycle state found; run `roboticus mechanic repair` to repair (prompt-first; the heartbeat does not move or delete rows)")
 		return strings.Join(parts, ",")
 	}
 	return ""

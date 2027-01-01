@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestServiceComplete_RecordsModelSelectionFromActualRequest(t *testing.T) {

@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	agentskills "kopos/internal/agent/skills"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	agentskills "roboticus/internal/agent/skills"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 const (

@@ -3,7 +3,7 @@ package turntext
 import (
 	"strings"
 
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 )
 
 // Lifted verbatim from guards_behavioral.go (deleted with the guards/verifier).

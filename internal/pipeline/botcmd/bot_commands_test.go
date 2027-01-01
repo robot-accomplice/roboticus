@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 func TestBotCommandHandler_Match(t *testing.T) {

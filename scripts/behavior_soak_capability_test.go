@@ -133,8 +133,8 @@ func TestBehaviorSoakCloneHydrationNormalizesProviderSidecarPath(t *testing.T) {
 		t.Fatalf("cwd: %v", err)
 	}
 	scriptPath := filepath.Join(testDir, "run-agent-behavior-soak.py")
-	sourceRoot := filepath.Join(t.TempDir(), ".kopos-dev")
-	isolatedRoot := filepath.Join(t.TempDir(), ".kopos")
+	sourceRoot := filepath.Join(t.TempDir(), ".roboticus-dev")
+	isolatedRoot := filepath.Join(t.TempDir(), ".roboticus")
 	py := `
 import importlib.util, json, pathlib, sys
 script = pathlib.Path(sys.argv[1])
@@ -153,7 +153,7 @@ print(json.dumps({
     "providers_file": mod.first_toml_string(normalized, "providers_file"),
     "providers_section_file": mod.toml_section_string(normalized, "providers", "file"),
     "expected": str(isolated_root / "providers.toml"),
-    "contains_dev_sibling": ".kopos-dev/providers.toml" in normalized,
+    "contains_dev_sibling": ".roboticus-dev/providers.toml" in normalized,
 }, sort_keys=True))
 `
 	cmd := exec.Command("python3", "-c", py, scriptPath, sourceRoot, isolatedRoot)
@@ -187,8 +187,8 @@ func TestBehaviorSoakCloneCopiesKeystoreMachineIdentity(t *testing.T) {
 		t.Fatalf("cwd: %v", err)
 	}
 	scriptPath := filepath.Join(testDir, "run-agent-behavior-soak.py")
-	sourceRoot := filepath.Join(t.TempDir(), ".kopos-dev")
-	isolatedRoot := filepath.Join(t.TempDir(), ".kopos")
+	sourceRoot := filepath.Join(t.TempDir(), ".roboticus-dev")
+	isolatedRoot := filepath.Join(t.TempDir(), ".roboticus")
 	py := `
 import importlib.util, json, pathlib, sys
 script = pathlib.Path(sys.argv[1])

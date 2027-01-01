@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/agency"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/pipeline"
-	"kopos/internal/testutil"
+	"roboticus/internal/agency"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/testutil"
 )
 
 func confirmFixture(t *testing.T, autonomy string) (*Daemon, *db.Store) {

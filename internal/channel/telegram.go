@@ -13,8 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"kopos/internal/httpx"
-	"kopos/internal/textutil"
+	"roboticus/internal/httpx"
+	"roboticus/internal/textutil"
 )
 
 // TelegramConfig holds Telegram Bot API connection parameters.

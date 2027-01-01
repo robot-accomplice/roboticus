@@ -1,4 +1,4 @@
-// Package traces provides the `kopos traces` command group for reading the
+// Package traces provides the `roboticus traces` command group for reading the
 // per-turn diagnostic captures recorded in turn_diagnostics. Its first surface,
 // `traces prompt`, prints a turn's bounded assembled-prompt capture
 // (request_messages_json) readably — role + content per message, with visible
@@ -16,8 +16,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/db"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/db"
 )
 
 // defaultSessionLimit bounds how many recent turns `--session` walks when the

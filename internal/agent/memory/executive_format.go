@@ -6,7 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"kopos/internal/db"
+	"roboticus/internal/db"
 	"strings"
 	"time"
 

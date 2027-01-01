@@ -100,7 +100,7 @@ func TestValidate_HealedCeilingValidates(t *testing.T) {
 // and saves validate again without the operator hand-editing TOML.
 func TestLoadConfigFromFile_HealsBrickedCeiling(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "kopos.toml")
+	path := filepath.Join(dir, "roboticus.toml")
 	toml := `
 [models]
 primary = "deepseek/deepseek-chat"

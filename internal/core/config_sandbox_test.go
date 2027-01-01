@@ -8,7 +8,7 @@ import (
 
 // TestSandboxConfigMapping pins the config -> security.SandboxConfig mapping.
 // The mapping is load-bearing for confinement correctness: the writable
-// workspace MUST be the kopos data dir, otherwise a confined child cannot
+// workspace MUST be the roboticus data dir, otherwise a confined child cannot
 // reach state.db, the agent workspace, or provisioned artifacts and the daemon
 // breaks under Landlock. allowed_paths and the limits must carry through
 // verbatim or the operator's policy is silently dropped.
@@ -68,7 +68,7 @@ func TestConfineBashDefaultsOn(t *testing.T) {
 	}
 	load := func(body string) Config {
 		t.Helper()
-		path := filepath.Join(t.TempDir(), "kopos.toml")
+		path := filepath.Join(t.TempDir(), "roboticus.toml")
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -94,7 +94,7 @@ func TestUntrustedTaintDefaultsOn(t *testing.T) {
 	}
 	load := func(body string) Config {
 		t.Helper()
-		path := filepath.Join(t.TempDir(), "kopos.toml")
+		path := filepath.Join(t.TempDir(), "roboticus.toml")
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}

@@ -7,16 +7,16 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/calendarruntime"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/calendarruntime"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 func sidecarEmbeddingClient(t *testing.T, ctx context.Context) *llm.EmbeddingClient {
 	t.Helper()
 	ec := llm.NewEmbeddingClient(llm.SidecarProvider(llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)))
 	if err := llm.ValidateSidecarEmbeddings(ctx, ec); err != nil {
-		t.Skipf("bundled embedder unreachable (%v); run under `kopos models embedder-check --hold --`", err)
+		t.Skipf("bundled embedder unreachable (%v); run under `roboticus models embedder-check --hold --`", err)
 	}
 	return ec
 }

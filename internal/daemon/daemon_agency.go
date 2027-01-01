@@ -8,13 +8,13 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agency"
-	"kopos/internal/agencyexec"
-	"kopos/internal/api"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline"
+	"roboticus/internal/agency"
+	"roboticus/internal/agencyexec"
+	"roboticus/internal/api"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
 )
 
 func (d *Daemon) startAgencyEvaluationLoop(ctx context.Context) {
@@ -364,7 +364,7 @@ func (d *Daemon) agencyExecutionRunner() pipeline.Runner {
 func (d *Daemon) agencyAgentName() string {
 	cfg := d.currentConfig()
 	if cfg == nil || strings.TrimSpace(cfg.Agent.Name) == "" {
-		return "Kopos"
+		return "Roboticus"
 	}
 	return strings.TrimSpace(cfg.Agent.Name)
 }

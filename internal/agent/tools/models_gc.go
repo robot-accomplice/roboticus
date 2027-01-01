@@ -7,12 +7,12 @@ import (
 	"os"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // GCModelsTool lets the agent list or reclaim orphaned GGUF model weights in
-// the instance embedder directory, matching `kopos models gc` (KOP-73).
+// the instance embedder directory, matching `roboticus models gc` (KOP-73).
 // Calls the same shared llm.OrphanedGGUFs function the CLI uses so active
 // embedder and local chat host weights are never touched.
 //
@@ -36,7 +36,7 @@ func (t *GCModelsTool) Name() string { return "gc_models" }
 func (t *GCModelsTool) Risk() RiskLevel { return RiskDangerous }
 
 func (t *GCModelsTool) Description() string {
-	return "List, or with apply=true delete, orphaned GGUF model weights in the instance embedder directory that are not in active use. Matches `kopos models gc`. Defaults to a dry run (apply=false); active embedder and chat host weights are never touched."
+	return "List, or with apply=true delete, orphaned GGUF model weights in the instance embedder directory that are not in active use. Matches `roboticus models gc`. Defaults to a dry run (apply=false); active embedder and chat host weights are never touched."
 }
 
 func (t *GCModelsTool) ParameterSchema() json.RawMessage {

@@ -14,7 +14,7 @@ func floatPtr(v float64) *float64 { return &v }
 // WHY: the thresholds became config in KOP-286, and an operator who never touches them must see
 // no change in what is demoted, pruned or decayed.
 func TestMemoryRetention_DefaultsPinned(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(path, []byte(""), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestMemoryRetention_DefaultsPinned(t *testing.T) {
 // An app pins its project decisions so they never age out. The TOML form must round-trip with
 // unset override fields staying nil (inherit) and an explicit 0 staying distinguishable.
 func TestMemoryRetention_TOMLOverrideRoundTrip(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	body := `
 [memory.retention]
 cold_days = 120

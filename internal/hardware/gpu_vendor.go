@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"strings"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // GPUVendor is the GPU silicon vendor detected on the host. It drives vendor-native backend

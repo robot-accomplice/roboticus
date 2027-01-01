@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 type dangerousTestTool struct{}

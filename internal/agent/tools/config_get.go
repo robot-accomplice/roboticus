@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ConfigGetTool lets the agent inspect its own live, redacted configuration so it can explain

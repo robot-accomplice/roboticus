@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/classify"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/classify"
 )
 
 // leansOn builds a lean function that answers true for the listed turns and

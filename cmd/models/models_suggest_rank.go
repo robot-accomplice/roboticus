@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"sort"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // Composite-score weights for the recommender. Named because they are the
@@ -113,10 +113,10 @@ func hasMeasuredModels(entries []modelEntry) bool {
 func unmeasuredExerciseAdvice(ranked []modelEntry) string {
 	for _, m := range ranked {
 		if m.local {
-			return fmt.Sprintf("No discovered models are measured yet. Run 'kopos models exercise %s' before applying a chain.", m.name)
+			return fmt.Sprintf("No discovered models are measured yet. Run 'roboticus models exercise %s' before applying a chain.", m.name)
 		}
 	}
-	return "No discovered models are measured yet. Run 'kopos models exercise' before applying a chain."
+	return "No discovered models are measured yet. Run 'roboticus models exercise' before applying a chain."
 }
 
 // scoreAndRankModels computes each model's composite score and orders the slice

@@ -3,7 +3,7 @@ package pipeline
 
 import (
 	"fmt"
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/pipeline/turntext"
 	"path/filepath"
 	"strings"
 )

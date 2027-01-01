@@ -13,7 +13,7 @@ import (
 )
 
 func pythonArtifactCompiles(code string) bool {
-	dir, err := os.MkdirTemp("", "kopos-python-compile-*")
+	dir, err := os.MkdirTemp("", "roboticus-python-compile-*")
 	if err != nil {
 		return false
 	}
@@ -32,7 +32,7 @@ func pythonArtifactCompiles(code string) bool {
 // codeArtifactToolAvailable reports whether an external grading tool can actually be executed.
 //
 // THE DEFECT THIS CLOSES: every axis decided its verdict with `cmd.Run() == nil`, which cannot
-// distinguish a genuine non-zero exit from exec.ErrNotFound. kopos ships as a binary and the Go
+// distinguish a genuine non-zero exit from exec.ErrNotFound. roboticus ships as a binary and the Go
 // SDK is not a stated runtime dependency, so on any host without `go` the compile axis returned
 // false, the score was gated to 0.00, and the rationale positively asserted "artifact does NOT
 // compile" -- a fabricated accusation against the model for the absence of a toolchain on the

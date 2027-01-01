@@ -17,8 +17,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"kopos/internal/core"
-	"kopos/internal/slackapi"
+	"roboticus/internal/core"
+	"roboticus/internal/slackapi"
 )
 
 // fakeSlack is a Slack stand-in: the Web API methods the adapter calls, plus a Socket Mode

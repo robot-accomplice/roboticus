@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 )
 
 type riskStubTool struct {
@@ -90,7 +90,7 @@ func TestCheckProtectedPath_BlocksProtectedFilesAndTraversal(t *testing.T) {
 	blocked := []string{
 		".env",
 		"subdir/.env.local",
-		"kopos.toml",
+		"roboticus.toml",
 		"config-overrides.toml",
 		"wallet.json",
 		"/etc/passwd",

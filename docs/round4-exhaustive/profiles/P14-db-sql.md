@@ -3,20 +3,20 @@
 ## Status: PROFILED (Wave 1)
 
 ## Files Covered
-- kopos-db/src/schema.rs (1888 lines) — 25+ tables
-- kopos-db/src/sessions.rs — session CRUD
-- kopos-db/src/memory.rs — 5-tier memory
-- kopos-db/src/cron.rs — cron jobs + leases
-- kopos-db/src/metrics.rs — cost tracking
-- kopos-db/src/traces.rs — pipeline traces
-- kopos-db/src/embeddings.rs — vector storage
-- kopos-db/src/tools.rs — tool call records
-- kopos-db/src/agents.rs — sub-agent registry
-- kopos-db/src/approvals.rs — approval tracking
-- kopos-db/src/delegation.rs — delegation records
-- kopos-db/src/delivery_queue.rs — delivery persistence
-- kopos-db/src/checkpoint.rs — session checkpoints
-- kopos-db/src/policy.rs — policy decisions
+- roboticus-db/src/schema.rs (1888 lines) — 25+ tables
+- roboticus-db/src/sessions.rs — session CRUD
+- roboticus-db/src/memory.rs — 5-tier memory
+- roboticus-db/src/cron.rs — cron jobs + leases
+- roboticus-db/src/metrics.rs — cost tracking
+- roboticus-db/src/traces.rs — pipeline traces
+- roboticus-db/src/embeddings.rs — vector storage
+- roboticus-db/src/tools.rs — tool call records
+- roboticus-db/src/agents.rs — sub-agent registry
+- roboticus-db/src/approvals.rs — approval tracking
+- roboticus-db/src/delegation.rs — delegation records
+- roboticus-db/src/delivery_queue.rs — delivery persistence
+- roboticus-db/src/checkpoint.rs — session checkpoints
+- roboticus-db/src/policy.rs — policy decisions
 
 ## Key Tables (25+)
 sessions, session_messages, turns, tool_calls, policy_decisions,

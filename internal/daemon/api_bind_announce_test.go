@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/api"
-	"kopos/internal/core"
+	"roboticus/internal/api"
+	"roboticus/internal/core"
 )
 
 // KOP-429. The banner printed "localhost:<port>" whatever server.bind said, so an operator who

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/testutil"
 )
 
 func TestBuildTopicSnapshots_StatsUsesSharedProducer(t *testing.T) {

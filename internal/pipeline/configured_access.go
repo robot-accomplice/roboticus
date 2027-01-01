@@ -5,9 +5,9 @@ import (
 	"net/url"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/turntext"
 )
 
 const (

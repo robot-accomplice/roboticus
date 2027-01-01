@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/db"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/db"
 )
 
 func TestAgentsListCmd_DoesNotUseAgentsAPILoopback(t *testing.T) {

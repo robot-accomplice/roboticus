@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 type recallFixture struct {

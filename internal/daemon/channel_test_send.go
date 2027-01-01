@@ -6,15 +6,15 @@ import (
 	"strconv"
 	"strings"
 
-	"kopos/internal/channel"
-	"kopos/internal/core"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
 )
 
 // testMessagePrefix is the body of the round-trip message the "Test" button sends.
 // The async round-trip test asks the operator to REPLY so two-way delivery can be
 // confirmed; the [test <token>] tag lets both the operator and the correlator see
 // which test a reply belongs to.
-const testMessagePrefix = "Kopos channel test: reply to this message to confirm two-way delivery."
+const testMessagePrefix = "Roboticus channel test: reply to this message to confirm two-way delivery."
 
 // testMessageBody builds the outbound test message body for a given token.
 func testMessageBody(token string) string {

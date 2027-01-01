@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/voice"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/voice"
 )
 
 func TestUserVisibleFailureMessage_GuardExhaustedIsPlainAndSanitized(t *testing.T) {
@@ -296,8 +296,8 @@ func TestUserVisibleFailureMessage_NoModelConfiguredIncludesRecoveryPath(t *test
 	msg := UserVisibleFailureMessage(err)
 	for _, want := range []string{
 		"don't have a usable model configured",
-		"Kopos Settings",
-		"`kopos config set models.primary <provider/model>`",
+		"Roboticus Settings",
+		"`roboticus config set models.primary <provider/model>`",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("message = %q, want %q", msg, want)

@@ -9,25 +9,25 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/camera"
-	"kopos/internal/core"
-	"kopos/internal/daemon"
-	"kopos/internal/llm"
-	"kopos/internal/mediadevices"
-	"kopos/internal/pipeline"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/camera"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
+	"roboticus/internal/llm"
+	"roboticus/internal/mediadevices"
+	"roboticus/internal/pipeline"
 )
 
 const (
 	defaultCameraProofTimeout = 30 * time.Second
-	defaultCameraOutputFile   = "kopos-camera-frame.jpg"
+	defaultCameraOutputFile   = "roboticus-camera-frame.jpg"
 	defaultCameraVisionPrompt = "Describe what is visible in this camera frame. Base the answer only on the image."
 )
 
 var cameraCmd = &cobra.Command{
 	Use:   "camera",
 	Short: "Exercise runtime-owned camera services",
-	Long:  "Exercise Kopos camera capture through the central runtime camera package. These commands do not call the HTTP API or channel connectors.",
+	Long:  "Exercise Roboticus camera capture through the central runtime camera package. These commands do not call the HTTP API or channel connectors.",
 }
 
 var cameraCaptureCmd = &cobra.Command{
@@ -164,7 +164,7 @@ var cameraDescribeCmd = &cobra.Command{
 		}
 		agentName := cfg.Agent.Name
 		if strings.TrimSpace(agentName) == "" {
-			agentName = "Kopos"
+			agentName = "Roboticus"
 		}
 		outcome, err := pipeline.RunPipeline(ctx, runtime.Pipeline, pipeline.PresetCLI(), pipeline.Input{
 			Content:       prompt,

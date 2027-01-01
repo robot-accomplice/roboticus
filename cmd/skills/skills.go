@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"kopos/cmd/internal/cmdutil"
-	"kopos/cmd/updatecmd"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/skillstate"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/cmd/updatecmd"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/skillstate"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -309,7 +309,7 @@ func commandContext(cmd *cobra.Command) context.Context {
 
 func init() {
 	skillsCatalogListCmd.Flags().StringP("query", "q", "", "Filter catalog by query string")
-	skillsExportCmd.Flags().StringP("output", "o", "kopos-skills-export.tar.gz", "Output file path")
+	skillsExportCmd.Flags().StringP("output", "o", "roboticus-skills-export.tar.gz", "Output file path")
 
 	skillsCmd.AddCommand(
 		skillsListCmd,

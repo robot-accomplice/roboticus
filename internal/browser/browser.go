@@ -8,7 +8,7 @@ import (
 	"os/exec"
 	"sync"
 
-	"kopos/internal/httpx"
+	"roboticus/internal/httpx"
 
 	"github.com/rs/zerolog/log"
 )

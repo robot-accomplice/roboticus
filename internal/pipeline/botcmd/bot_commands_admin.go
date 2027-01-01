@@ -7,10 +7,10 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/session"
-	"kopos/internal/textutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/session"
+	"roboticus/internal/textutil"
 )
 
 // ── /breaker [reset [provider]] ───────────────────────────────────────────────

@@ -4,8 +4,8 @@
 // (db.VectorSearch) with its time. A prototype answers the same vectors; its top-k overlap with
 // the exact top-k is its recall against exact search, and the pipeline above the leg is the same.
 //
-//	go run ./scripts/searchproto/export -config ~/.kopos/eval/scale100/kopos.toml \
-//	  -cases '~/.kopos/eval/recall-cases*.json' -out baseline.json
+//	go run ./scripts/searchproto/export -config ~/.roboticus/eval/scale100/roboticus.toml \
+//	  -cases '~/.roboticus/eval/recall-cases*.json' -out baseline.json
 package main
 
 import (
@@ -18,11 +18,11 @@ import (
 	"strings"
 	"time"
 
-	memorycore "kopos/internal/agent/memory"
-	"kopos/internal/core"
-	"kopos/internal/daemon"
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	memorycore "roboticus/internal/agent/memory"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 // topK is the limit the episodic and semantic tiers pass to the search legs.
@@ -45,7 +45,7 @@ type baseline struct {
 }
 
 func main() {
-	cfgPath := flag.String("config", "", "kopos.toml of the store copy")
+	cfgPath := flag.String("config", "", "roboticus.toml of the store copy")
 	casesGlob := flag.String("cases", "", "glob of recall case files")
 	out := flag.String("out", "", "output JSON file")
 	flag.Parse()

@@ -52,7 +52,7 @@ func DefaultMemoryRetention() MemoryRetentionConfig {
 }
 
 // MemoryConfig holds memory budget settings as percentages (must sum to 100).
-// WorkingBudgetPct is an alias for WorkingBudget for kopos compatibility.
+// WorkingBudgetPct is an alias for WorkingBudget for roboticus compatibility.
 type MemoryConfig struct {
 	// WorkingBudget is working-memory budget %. (sum invariant)
 	WorkingBudget float64 `json:"working_budget" toml:"working_budget" mapstructure:"working_budget"`
@@ -72,7 +72,7 @@ type MemoryConfig struct {
 	EmbeddingModel string `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
 	// EmbeddingEngine selects the embedder backend. "bundled-llama.cpp" (the canonical
 	// runtime name; the bare token "bundled" is retired and accepted only as a legacy
-	// alias on read) runs the kopos-managed llama-server sidecar over the pinned
+	// alias on read) runs the roboticus-managed llama-server sidecar over the pinned
 	// nomic GGUF. Any other value selects a config-resolved provider. Empty is the
 	// standing default and resolves to the bundled sidecar; a turnkey provider is never
 	// auto-selected without an explicit memory.embedding_provider.
@@ -86,7 +86,7 @@ type MemoryConfig struct {
 	// still opt into version pinning; the bundled default no longer needs it.
 	ExpectedEmbedderRuntime string `json:"expected_embedder_runtime,omitempty" toml:"expected_embedder_runtime" mapstructure:"expected_embedder_runtime"`
 	// EmbedderExtraArgs appends additional raw CLI arguments to the bundled embedder
-	// llama-server invocation after Kopos's derived flags (for example ["--n-gpu-layers", "0"]
+	// llama-server invocation after Roboticus's derived flags (for example ["--n-gpu-layers", "0"]
 	// or ["--threads", "4"]). Empty by default.
 	EmbedderExtraArgs    []string `json:"embedder_extra_args,omitempty" toml:"embedder_extra_args" mapstructure:"embedder_extra_args"`
 	HybridWeightOverride float64  `json:"hybrid_weight_override" toml:"hybrid_weight_override" mapstructure:"hybrid_weight_override"` // 0 = adaptive (default); >0 = manual override

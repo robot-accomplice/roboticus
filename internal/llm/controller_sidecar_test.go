@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestControllerSidecarPort_DistinctFromAllOtherSidecars(t *testing.T) {

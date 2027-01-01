@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // unattendedCameraConfig is the opt-in combination the coherence warning exists to surface: a camera

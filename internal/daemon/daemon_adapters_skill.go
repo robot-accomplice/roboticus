@@ -11,14 +11,14 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent"
-	"kopos/internal/agent/policy"
-	"kopos/internal/agent/skills"
-	"kopos/internal/db"
-	"kopos/internal/ledgervocab"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline"
-	"kopos/internal/session"
+	"roboticus/internal/agent"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/agent/skills"
+	"roboticus/internal/db"
+	"roboticus/internal/ledgervocab"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/session"
 )
 
 // skillRelevanceEmbedder adapts *llm.EmbeddingClient to skills.RelevanceEmbedder

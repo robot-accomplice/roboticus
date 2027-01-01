@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestPreCallCompaction_20ToolCallsWith3000ReasoningTokensStayWithinInputBudget(t *testing.T) {

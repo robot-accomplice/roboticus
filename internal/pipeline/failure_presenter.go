@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/voice"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/voice"
 )
 
 // FailurePresentationInput carries the diagnostic facts available when a
@@ -143,14 +143,14 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		// and the ErrLLM line below blamed the model for it (loyd RCA, 2026-11-24).
 		message = "This request was stopped before it finished, for example by a restart. Nothing is wrong with the request. Send it again."
 	case isNoModelConfiguredFailure(lower):
-		message = "We don't have a usable model configured yet. Open the Kopos Settings page, or run `kopos config set models.primary <provider/model>`."
+		message = "We don't have a usable model configured yet. Open the Roboticus Settings page, or run `roboticus config set models.primary <provider/model>`."
 	case breakerProvider != "":
 		// Distinct from the generic provider-degradation line below: the turn's
 		// only route was blocked by an OPEN circuit breaker with no model attempt
 		// actually running. On a cloud-disabled local-only box this is the
 		// stuck-breaker outage — naming it (and the recovery) is far more honest
 		// than "providers unreachable (network or credit limits)", which it isn't.
-		message = fmt.Sprintf("The model route (%s) was temporarily blocked by its circuit breaker: it tripped after recent errors, often a slow local model load, and hadn't cleared yet. It recovers automatically once the model is healthy again, so try again in a moment. If it persists, run `kopos circuit reset %s`.", breakerProvider, breakerProvider)
+		message = fmt.Sprintf("The model route (%s) was temporarily blocked by its circuit breaker: it tripped after recent errors, often a slow local model load, and hadn't cleared yet. It recovers automatically once the model is healthy again, so try again in a moment. If it persists, run `roboticus circuit reset %s`.", breakerProvider, breakerProvider)
 	case strings.Contains(lower, "sqlite_busy") || strings.Contains(lower, "database is locked"):
 		// Transient single-writer contention (e.g. a maintenance hygiene run
 		// holding the WAL writer), not a failure of the request. Name the real,
@@ -379,16 +379,16 @@ func framedAttempt(summary *turndiag.TurnDiagnosticSummary, rest string) string 
 
 func voiceDisabledMessage(err *voice.Error) string {
 	if err == nil || err.Err == nil {
-		return "Voice is turned off. Enable it in Kopos settings or config before sending audio."
+		return "Voice is turned off. Enable it in Roboticus settings or config before sending audio."
 	}
 	lower := strings.ToLower(err.Err.Error())
 	switch {
 	case strings.Contains(lower, "input"):
-		return "Voice input is turned off. Enable voice input in Kopos settings or config before sending audio."
+		return "Voice input is turned off. Enable voice input in Roboticus settings or config before sending audio."
 	case strings.Contains(lower, "output"):
-		return "Voice output is turned off. Enable voice output in Kopos settings or config before requesting audio responses."
+		return "Voice output is turned off. Enable voice output in Roboticus settings or config before requesting audio responses."
 	default:
-		return "Voice is turned off. Enable it in Kopos settings or config before using audio."
+		return "Voice is turned off. Enable it in Roboticus settings or config before using audio."
 	}
 }
 

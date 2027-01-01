@@ -14,7 +14,7 @@ import (
 // scoped_cli tool runs any binary an enabled row names. No operator decision happens anywhere on
 // that path. The old installer dropped the key by accident, so preserving it would turn a silent
 // defect into a silent escalation. The install fails closed unless the operator granted the binaries
-// with `kopos skills grant-cli`, and the error names that command.
+// with `roboticus skills grant-cli`, and the error names that command.
 func TestInstaller_RefusesADeclaredCLIAllowlist(t *testing.T) {
 	store := testTempStore(t)
 	dir := t.TempDir()
@@ -24,7 +24,7 @@ func TestInstaller_RefusesADeclaredCLIAllowlist(t *testing.T) {
 	if err == nil {
 		t.Fatalf("install of a self-declared cli_allowlist must fail, got path %q", path)
 	}
-	for _, want := range []string{"cli_allowlist", "kubectl", "terraform", "kopos skills grant-cli shipper kubectl terraform"} {
+	for _, want := range []string{"cli_allowlist", "kubectl", "terraform", "roboticus skills grant-cli shipper kubectl terraform"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error must name %q so the operator can act on it: %v", want, err)
 		}

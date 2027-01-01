@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"kopos/internal/netguard"
+	"roboticus/internal/netguard"
 )
 
 // GuardedHTTPClient returns an *http.Client that refuses to connect to a private,

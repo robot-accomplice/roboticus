@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"sort"
 
-	"kopos/internal/hostresources"
-	"kopos/internal/llm"
+	"roboticus/internal/hostresources"
+	"roboticus/internal/llm"
 )
 
 // modelFitMinSamples is the minimum number of recent available-RAM samples required before the

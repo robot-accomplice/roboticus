@@ -10,7 +10,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // DeliveryStatus tracks the state of a queued message.
@@ -135,8 +135,8 @@ func (h *deliveryHeap) Pop() any {
 }
 
 // DeliveryQueue is a persistent outbound message queue with retry and dead-letter support.
-// Uses a heap for O(log n) next-ready scan (fixes kopos O(n) VecDeque scan).
-// Backed by SQLite for crash recovery (fixes kopos in-memory-only queue).
+// Uses a heap for O(log n) next-ready scan (fixes roboticus O(n) VecDeque scan).
+// Backed by SQLite for crash recovery (fixes roboticus in-memory-only queue).
 type DeliveryQueue struct {
 	mu          sync.Mutex
 	pending     deliveryHeap

@@ -31,7 +31,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 const (
@@ -55,7 +55,7 @@ const (
 	defaultWorkspaceJudgeMaxCandidates = 10
 
 	// defaultWorkspaceJudgePassBudget caps total wall-clock time spent in the LLM
-	// judge loop per workspace pass so `kopos mechanic check` always completes
+	// judge loop per workspace pass so `roboticus mechanic check` always completes
 	// promptly even on a busy local inference server.
 	defaultWorkspaceJudgePassBudget = 30 * time.Second
 )

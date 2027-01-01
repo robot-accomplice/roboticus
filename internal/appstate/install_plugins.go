@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"kopos/internal/plugin"
+	"roboticus/internal/plugin"
 )
 
 // installPlugins copies an app's bundled plugins/<dir> into the profile's plugins

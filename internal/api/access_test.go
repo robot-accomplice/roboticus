@@ -12,8 +12,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 const (
@@ -204,7 +204,7 @@ func TestKeyedServer_DashboardRefusesProxiedRequests(t *testing.T) {
 		{"localhost host", "http://localhost:18789/", nil, http.StatusOK},
 		{"loopback IPv6 host", "http://[::1]:18789/", nil, http.StatusOK},
 		// DNS rebinding or a proxy that keeps the public Host.
-		{"public host", "http://kopos.example:8080/", nil, http.StatusForbidden},
+		{"public host", "http://roboticus.example:8080/", nil, http.StatusForbidden},
 		{"X-Forwarded-For", "http://127.0.0.1:18789/", http.Header{"X-Forwarded-For": []string{"198.51.100.7"}}, http.StatusForbidden},
 		{"Forwarded", "http://127.0.0.1:18789/", http.Header{"Forwarded": []string{"for=198.51.100.7"}}, http.StatusForbidden},
 		{"X-Real-IP", "http://127.0.0.1:18789/", http.Header{"X-Real-Ip": []string{"198.51.100.7"}}, http.StatusForbidden},
@@ -235,7 +235,7 @@ func TestDecideAccess_DashboardNoKeyIgnoresHostAndForwarding(t *testing.T) {
 	d := DecideAccess(AccessRequest{
 		Surface:    AccessSurfaceDashboard,
 		RemoteAddr: accessLoopbackAddr,
-		Host:       "kopos.example:8080",
+		Host:       "roboticus.example:8080",
 		Forwarded:  true,
 	})
 	if !d.Allowed {

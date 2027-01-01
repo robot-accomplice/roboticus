@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // RBAC audit action names recorded in rbac_audit_events.action. Centralized so

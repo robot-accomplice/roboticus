@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func chatLlamaServerArgs(ggufPath string, port int, t chatSidecarTuning) []string {

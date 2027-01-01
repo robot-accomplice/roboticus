@@ -8,7 +8,7 @@ package core
 //
 // That comment then repeated the mistake it describes. It said "both entry points get it
 // by construction" while there were THREE: the parser, the repair path, and
-// cmdutil.LoadConfig, which is the one `kopos serve` uses. The daemon therefore ran with
+// cmdutil.LoadConfig, which is the one `roboticus serve` uses. The daemon therefore ran with
 // the treasury cap aliases UNRESOLVED -- the operator's $1/$5 believed, the $500/$2000
 // defaults enforced, on irreversible on-chain authorizations. Exported so every config
 // entry point outside this package can call it; it is idempotent and can only tighten.
@@ -25,7 +25,7 @@ func (c *Config) HealAliases() {
 //
 // config_types.go declares DailyCap as a "Go alias mirroring `daily_transfer_limit`" and
 // TransferLimit as mirroring `hourly_transfer_limit`. The declaration was there; the
-// mirroring never was. `kopos config init` writes ONLY the aliases, and the parser
+// mirroring never was. `roboticus config init` writes ONLY the aliases, and the parser
 // overlays the file onto DefaultConfig(), so an operator who accepted the generated config
 // had the DEFAULTS enforced -- $500/hour and $2000/day -- while believing their $1/$5 caps
 // applied. That is 500x and 400x on irreversible, signed on-chain authorizations, and

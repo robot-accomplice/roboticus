@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/cronstate"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/cronstate"
+	"roboticus/internal/db"
 )
 
 func TestCronTool_UpdateDeliverHereSwitchesDeliveryToCurrentChat(t *testing.T) {

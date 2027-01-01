@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"strings"
 
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/pipeline/turntext"
 )
 
 // Lifted verbatim from guards_quality_contract.go (deleted with the guards/verifier).

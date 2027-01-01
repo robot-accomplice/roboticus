@@ -9,8 +9,8 @@ import (
 	"slices"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/omni"
+	"roboticus/internal/core"
+	"roboticus/internal/omni"
 )
 
 func TestOmniClient_InitPrefillDecodeAndBreak(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // HygieneReport summarizes a RunHygiene pass.

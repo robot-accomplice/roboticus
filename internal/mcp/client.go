@@ -10,9 +10,9 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"kopos/internal/proc"
-	"kopos/internal/security"
-	"kopos/internal/version"
+	"roboticus/internal/proc"
+	"roboticus/internal/security"
+	"roboticus/internal/version"
 )
 
 // Transport abstracts the JSON-RPC communication layer for MCP.
@@ -261,7 +261,7 @@ func (c *Connection) initialize(ctx context.Context) error {
 		"protocolVersion": DefaultMCPProtocolVersion,
 		"capabilities":    map[string]any{},
 		"clientInfo": map[string]string{
-			"name":    "kopos",
+			"name":    "roboticus",
 			"version": version.Version,
 		},
 	})

@@ -7,7 +7,7 @@ import (
 	"errors"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // GetRoleToolPolicy returns the per-role tool policy for role, or nil if the role has

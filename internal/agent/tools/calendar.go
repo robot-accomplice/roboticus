@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/calendar"
-	"kopos/internal/calendarruntime"
-	"kopos/internal/freebusy"
+	"roboticus/internal/calendar"
+	"roboticus/internal/calendarruntime"
+	"roboticus/internal/freebusy"
 )
 
 // CalendarClient is the CalDAV surface the calendar tools use. *calendar.Client satisfies it; the

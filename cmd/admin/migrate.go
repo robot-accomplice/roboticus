@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +12,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 var migrateCmd = &cobra.Command{
@@ -124,7 +124,7 @@ func exportWorkspace(cfg core.Config, target string, areas []string) error {
 	for _, area := range areas {
 		switch area {
 		case "config":
-			if err := exportOptionalFile(&manifest, area, core.ConfigFilePath(), filepath.Join(target, "kopos.toml")); err != nil {
+			if err := exportOptionalFile(&manifest, area, core.ConfigFilePath(), filepath.Join(target, "roboticus.toml")); err != nil {
 				return err
 			}
 			if err := exportOptionalFile(&manifest, area, filepath.Join(core.ConfigDir(), "providers.toml"), filepath.Join(target, "providers.toml")); err != nil {
@@ -148,7 +148,7 @@ func exportWorkspace(cfg core.Config, target string, areas []string) error {
 				return err
 			}
 		case "sessions", "cron", "channels", "agents":
-			if err := exportOptionalFile(&manifest, area, cfg.Database.Path, filepath.Join(target, "kopos.db")); err != nil {
+			if err := exportOptionalFile(&manifest, area, cfg.Database.Path, filepath.Join(target, "roboticus.db")); err != nil {
 				return err
 			}
 		default:
@@ -172,7 +172,7 @@ func importWorkspace(source string, cfg core.Config, areas []string, overwrite b
 	for _, area := range areas {
 		switch area {
 		case "config":
-			if err := importConfigFile(filepath.Join(source, "kopos.toml"), overwrite); err != nil {
+			if err := importConfigFile(filepath.Join(source, "roboticus.toml"), overwrite); err != nil {
 				return err
 			}
 			if err := importOptionalFile(filepath.Join(source, "providers.toml"), filepath.Join(core.ConfigDir(), "providers.toml"), overwrite, core.ConfigFilePerm); err != nil {
@@ -198,7 +198,7 @@ func importWorkspace(source string, cfg core.Config, areas []string, overwrite b
 		case "sessions", "cron", "channels", "agents":
 			// The state DB holds conversations, tool inputs/outputs and the identity/audit trail,
 			// and is 0600 wherever it is created. An import must not be able to weaken that.
-			if err := importOptionalFile(filepath.Join(source, "kopos.db"), cfg.Database.Path, overwrite, core.ConfigFilePerm); err != nil {
+			if err := importOptionalFile(filepath.Join(source, "roboticus.db"), cfg.Database.Path, overwrite, core.ConfigFilePerm); err != nil {
 				return err
 			}
 		default:
@@ -350,7 +350,7 @@ func init() {
 	migrateCmd.AddCommand(migrateDBCmd, migrateImportCmd, migrateExportCmd)
 }
 
-// importConfigFile installs an operator-supplied kopos.toml as the live config.
+// importConfigFile installs an operator-supplied roboticus.toml as the live config.
 //
 // It does NOT use migrationCopyFile, which truncate-copies in place: that is a raw
 // os.OpenFile(O_TRUNC)+io.Copy onto the running instance's config, so a crash or a full disk

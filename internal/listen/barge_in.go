@@ -6,8 +6,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/db"
-	"kopos/internal/pipeline"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline"
 )
 
 // Canceller signals the in-flight turn to stop, keyed by its id, and reports whether one was found to

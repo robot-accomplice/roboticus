@@ -1,4 +1,4 @@
-# Kopos — local tasks aligned with `.github/workflows/ci.yml`
+# Roboticus — local tasks aligned with `.github/workflows/ci.yml`
 #
 # CI uses the newest golangci-lint release (see workflow); scripts/golangci-pin.sh requires the
 # same one locally. Install: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
@@ -77,7 +77,7 @@ lint:
 local-ci:
     bash scripts/local-ci.sh
 
-# Dashboard browser tests in headless Chrome (set KOPOS_CHROME if Chrome is not found).
+# Dashboard browser tests in headless Chrome (set ROBOTICUS_CHROME if Chrome is not found).
 # Add -update-app-fingerprint after an intended App change.
 browser-test *args:
     go test -tags browser -run '^TestBrowser_' -count=1 -timeout 10m ./internal/api/ {{args}}
@@ -131,7 +131,7 @@ parity-audit:
         echo "error: parity audit needs ./_kopos (clone Outrider-Labs/kopos-engine) or set SKIP_PARITY=1" >&2
         exit 1
     fi
-    go run . parity-audit --kopos-dir=_kopos
+    go run . parity-audit --roboticus-dir=_kopos
 
 # Soak + longer fuzz window; matches `soak-fuzz` job env in ci.yml
 soak-fuzz:
@@ -176,12 +176,12 @@ build-ci:
     commit_sha="$(git rev-parse HEAD)"
     export CGO_ENABLED=0 GOOS=linux GOARCH=amd64
     go build -trimpath \
-        -ldflags="-s -w -X kopos/internal/version.Version=ci-${commit_sha:0:8} -X kopos/cmd/internal/cmdutil.Version=ci-${commit_sha:0:8} -X kopos/internal/daemon.version=ci-${commit_sha:0:8}" \
-        -o kopos .
+        -ldflags="-s -w -X roboticus/internal/version.Version=ci-${commit_sha:0:8} -X roboticus/cmd/internal/cmdutil.Version=ci-${commit_sha:0:8} -X roboticus/internal/daemon.version=ci-${commit_sha:0:8}" \
+        -o roboticus .
     if [[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" ]]; then
-        ./kopos version
+        ./roboticus version
     else
-        file kopos
+        file roboticus
     fi
 
 security:
@@ -190,7 +190,7 @@ security:
 # --- Common development shortcuts ---
 
 run-source log_level="INFO":
-    KOPOS_LOG_LEVEL={{log_level}} go run . serve
+    ROBOTICUS_LOG_LEVEL={{log_level}} go run . serve
 
 build:
     go build ./...
@@ -217,4 +217,4 @@ gen-config-doc:
 check: build vet test
 
 clean:
-    rm -f coverage.out coverage.html kopos parity-report.md
+    rm -f coverage.out coverage.html roboticus parity-report.md

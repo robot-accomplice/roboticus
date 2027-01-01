@@ -3,7 +3,7 @@ package memory
 
 import (
 	"fmt"
-	"kopos/internal/session"
+	"roboticus/internal/session"
 	"sort"
 	"strings"
 )

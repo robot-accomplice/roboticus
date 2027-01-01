@@ -5,15 +5,15 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent"
-	"kopos/internal/agent/memory"
-	"kopos/internal/agent/policy"
-	"kopos/internal/agent/skills"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/errbus"
-	"kopos/internal/keystore"
-	"kopos/internal/llm"
+	"roboticus/internal/agent"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/agent/skills"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
+	"roboticus/internal/keystore"
+	"roboticus/internal/llm"
 )
 
 // This file holds the per-subsystem config builders for the benchmark/local
@@ -149,7 +149,7 @@ func benchmarkPromptConfig(cfg *core.Config, tools *agent.ToolRegistry, loadedSk
 }
 
 // NewLocalRetriever builds the memory retriever a turn uses, from the configuration, for a
-// process that runs without the daemon: the recall evaluation of `kopos memory recall-eval`.
+// process that runs without the daemon: the recall evaluation of `roboticus memory recall-eval`.
 // It has no embedder (see LocalEmbedder), no intent classifier and no LLM reranker completer;
 // a turn in the daemon has all three.
 // search selects the bake-off candidate (docs/decisions/2026-12-09-memory-search.md).

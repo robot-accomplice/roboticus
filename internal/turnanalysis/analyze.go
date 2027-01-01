@@ -17,10 +17,10 @@ import (
 	"errors"
 	"strings"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline"
-	"kopos/internal/turnstate"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/turnstate"
 )
 
 // AnalysisResult is the pipeline's turn-analysis result, re-exported so callers of Analyze need

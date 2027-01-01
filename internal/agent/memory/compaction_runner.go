@@ -7,10 +7,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/compaction"
-	"kopos/internal/db"
-	"kopos/internal/errbus"
-	"kopos/internal/llm"
+	"roboticus/internal/compaction"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
+	"roboticus/internal/llm"
 )
 
 // Compaction runner — the RUNTIME digest route.
@@ -174,14 +174,6 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 		Int("repairs", len(digest.Proof.Repairs)).
 		Bool("all_preserved", digest.Proof.AllPreserved).
 		Msg("stored runtime compaction digest")
-}
-
-// compactionOlderWindow returns the older tail of a message window — everything
-// except the most recent compactionKeepRecentTurns messages — which is the
-// portion eligible for compaction into a digest. The recent tail is kept verbatim
-// by the live turn and never compacted here.
-func compactionOlderWindow(messages []llm.Message) []llm.Message {
-	return compactionOlderWindowWithKeep(messages, compactionKeepRecentTurns)
 }
 
 func compactionOlderWindowWithKeep(messages []llm.Message, keepRecent int) []llm.Message {

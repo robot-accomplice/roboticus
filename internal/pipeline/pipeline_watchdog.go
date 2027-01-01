@@ -5,8 +5,8 @@ import (
 	"context"
 	"time"
 
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
 
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"

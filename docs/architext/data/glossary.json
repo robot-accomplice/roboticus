@@ -14,7 +14,7 @@
     },
     {
       "term": "First-party local surface",
-      "definition": "A local user interface such as CLI or TUI that runs in process and may call shared Go services directly instead of using Kopos REST loopback."
+      "definition": "A local user interface such as CLI or TUI that runs in process and may call shared Go services directly instead of using Roboticus REST loopback."
     },
     {
       "term": "Dashboard webchannel",
@@ -30,11 +30,11 @@
     },
     {
       "term": "Agency",
-      "definition": "How proactively Kopos searches for useful work."
+      "definition": "How proactively Roboticus searches for useful work."
     },
     {
       "term": "Autonomy",
-      "definition": "How often Kopos must ask before executing approved work."
+      "definition": "How often Roboticus must ask before executing approved work."
     },
     {
       "term": "Soak",

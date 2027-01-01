@@ -7,18 +7,18 @@ import (
 	"testing"
 	"time"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/mechanic"
-	"kopos/internal/testutil"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/mechanic"
+	"roboticus/internal/testutil"
 )
 
 // TestReportMechanicDomains_ReportsStaleSkillReadOnly pins that `check`'s shared
 // maintenance report surfaces what `repair` would propose (here a stale skill) and
 // mutates NOTHING — the read-only contract that makes check safe to run anytime.
 func TestReportMechanicDomains_ReportsStaleSkillReadOnly(t *testing.T) {
-	testutil.SetHome(t, t.TempDir()) // keep the operator's real ~/.kopos keystore out of reach
+	testutil.SetHome(t, t.TempDir()) // keep the operator's real ~/.roboticus keystore out of reach
 	testhelp.SetViper(t, "color", "never")
 
 	store := testutil.TempStore(t)
@@ -59,7 +59,7 @@ func TestRepairMechanicDomains_AppliesOnlyOnConfirmation(t *testing.T) {
 	testhelp.SetViper(t, "color", "never")
 
 	// NAME the instance. An empty Config leaves Database.Path unset, core.InstanceDir
-	// then falls back to the operator's live ~/.kopos, and this test confirms
+	// then falls back to the operator's live ~/.roboticus, and this test confirms
 	// every prompt, so the disk domain reclaimed real production model weights.
 	// The store below is already isolated; the INSTANCE has to be isolated too.
 	cfg := &core.Config{}

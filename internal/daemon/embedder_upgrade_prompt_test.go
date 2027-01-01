@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // TestShouldPromptEmbedderUpgrade encodes WHY the notice fires: never for operators
@@ -51,7 +51,7 @@ func TestEmbedderUpgradeOperatorText(t *testing.T) {
 			t.Errorf("operator prose leaks jargon %q: %q", jargon, text)
 		}
 	}
-	if !strings.Contains(text, "kopos config set memory.embedding_engine bundled-llama.cpp") {
+	if !strings.Contains(text, "roboticus config set memory.embedding_engine bundled-llama.cpp") {
 		t.Error("operator copy must include the exact switch command")
 	}
 	if !strings.Contains(lower, "do nothing") {

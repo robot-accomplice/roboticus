@@ -3,7 +3,7 @@ package pipeline
 import (
 	"encoding/json"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // Bounded-capture caps for the per-turn TOOL-SCHEMA instrumentation, mirroring the assembled-prompt

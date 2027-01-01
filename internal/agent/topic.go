@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // --- Topic-Aware History Compression (Rust parity) ---

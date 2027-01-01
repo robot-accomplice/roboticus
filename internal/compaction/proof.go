@@ -3,7 +3,7 @@ package compaction
 import (
 	"strings"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // loadBearingTokens returns every DISTINCT load-bearing token across the source

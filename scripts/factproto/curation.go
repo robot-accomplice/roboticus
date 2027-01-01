@@ -12,12 +12,12 @@ import (
 	"os"
 	"time"
 
-	"kopos/internal/agent/memory"
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/daemon"
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 // Mode "curation" runs the production fact extraction step (memory.ConsolidationPipeline) on the

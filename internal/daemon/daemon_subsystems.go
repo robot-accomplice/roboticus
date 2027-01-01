@@ -7,15 +7,15 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/api"
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/errbus"
-	"kopos/internal/keystore"
-	"kopos/internal/mcp"
-	"kopos/internal/schedule"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/api"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
+	"roboticus/internal/keystore"
+	"roboticus/internal/mcp"
+	"roboticus/internal/schedule"
 )
 
 // run starts all subsystems. Called from Start() in a goroutine after the
@@ -245,7 +245,7 @@ func (d *Daemon) run(ctx context.Context) {
 //
 // server.api_key is enforced (KOP-202). With a key set, the REST API needs the key, /ws needs the
 // key or a single-use ticket, and the loopback-only dashboard mints a ticket per page load, so the
-// operator keeps the dashboard. The CLI presents the key from --api-key / KOPOS_API_KEY / config.
+// operator keeps the dashboard. The CLI presents the key from --api-key / ROBOTICUS_API_KEY / config.
 func apiServerConfigFrom(cfg *core.Config) api.ServerConfig {
 	srvCfg := api.DefaultServerConfig()
 	if cfg.Server.Port > 0 {

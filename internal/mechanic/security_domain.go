@@ -40,9 +40,9 @@ import (
 	"runtime"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/securityaudit"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/securityaudit"
 )
 
 // configFileMode is the owner-only permission the mechanic restricts a
@@ -259,7 +259,7 @@ func coveredPostureChecks(repairable []SecurityFinding) map[string]struct{} {
 // postureFindings surfaces the shared authoritative posture WARNINGS (bind/network
 // exposure, config-file permissions, wallet encryption, missing provider keys) as
 // MANUAL findings with exact remediation steps, so `mechanic security` agrees with
-// `kopos security audit` instead of printing "healthy" while posture is degraded
+// `roboticus security audit` instead of printing "healthy" while posture is degraded
 // (#18). It calls the SAME securityaudit.AuditPosture both surfaces share. Checks the
 // mechanic now ACTS ON as apply-on-confirm enables (sandbox, rate-limiting, DKIM
 // require-valid) are dropped here via covered — they are surfaced as repairable
@@ -292,27 +292,27 @@ func (d securityDomain) postureFindings(covered map[string]struct{}) []SecurityF
 // postureRemediation returns the EXACT operator command/steps for a posture warning
 // the mechanic genuinely cannot perform itself (it needs a secret the user must
 // supply, or a deployment-topology decision). Commands are real CLI surfaces
-// (`kopos config set`, `kopos keystore set`, `kopos setup`) so the
+// (`roboticus config set`, `roboticus keystore set`, `roboticus setup`) so the
 // operator can act with a copy-paste, never a bare "needs your action".
 func postureRemediation(check string) string {
 	switch check {
 	case "Provider API keys":
-		return "add a provider key: `kopos setup` (guided), or `kopos keystore set <name>_api_key` (type the key at the prompt) then set [providers.<name>].api_key_ref"
+		return "add a provider key: `roboticus setup` (guided), or `roboticus keystore set <name>_api_key` (type the key at the prompt) then set [providers.<name>].api_key_ref"
 	case "Bind address", "Network exposure":
-		return "bind to loopback: `kopos config set server.bind localhost`; or, if remote exposure is intended, add an API key: `kopos keystore set <name>_api_key` (type the key at the prompt)"
+		return "bind to loopback: `roboticus config set server.bind localhost`; or, if remote exposure is intended, add an API key: `roboticus keystore set <name>_api_key` (type the key at the prompt)"
 	case "Approval workflow":
-		return "turn on operator approval for gated tools: `kopos config set approvals.enabled true`; until then a gated tool runs with only a logged warning"
+		return "turn on operator approval for gated tools: `roboticus config set approvals.enabled true`; until then a gated tool runs with only a logged warning"
 	case "Wallet file":
 		return "secure the wallet key material yourself (encrypt at rest / `chmod 600` the file); the mechanic never reads or rewrites wallet keys"
 	case "Operator identity":
-		return "claim your channel identity as operator: `kopos operator claim` (or set security.operator_sender_ids in kopos.toml)"
+		return "claim your channel identity as operator: `roboticus operator claim` (or set security.operator_sender_ids in roboticus.toml)"
 	case "Inbound sender authentication":
 		// The mechanic must NOT auto-enable this. The check needs TWO settings, and one
 		// of them (channels.email.authserv_id) is the identity of the operator's own mail
 		// provider. The mechanic cannot know that value, and a wrong value authenticates
 		// nobody while reading as configured. It previously OFFERED dkim.require_valid as
 		// an apply-on-confirm enable, which told the operator the hole was closed.
-		return "inbound sender authentication needs BOTH settings; either one alone authenticates nobody. Set the authserv-id of your own mail provider, exactly as it appears in the Authentication-Results header of mail you receive: `kopos config set channels.email.authserv_id <PROVIDER-ID>`. Turn on local signature verification: `kopos config set dkim.enabled true`. Until both are set, inbound email stays capped at Peer authority. Restrict who may mail the agent in any case: set channels.email.allowed_senders (an empty list refuses all inbound mail)"
+		return "inbound sender authentication needs BOTH settings; either one alone authenticates nobody. Set the authserv-id of your own mail provider, exactly as it appears in the Authentication-Results header of mail you receive: `roboticus config set channels.email.authserv_id <PROVIDER-ID>`. Turn on local signature verification: `roboticus config set dkim.enabled true`. Until both are set, inbound email stays capped at Peer authority. Restrict who may mail the agent in any case: set channels.email.allowed_senders (an empty list refuses all inbound mail)"
 	default:
 		return ""
 	}
@@ -326,7 +326,7 @@ func (d securityDomain) checkKeystore() []SecurityFinding {
 		return []SecurityFinding{{
 			Check:       "keystore_health",
 			Detail:      "keystore cannot be opened for this instance: " + err.Error(),
-			Remediation: "resolve the keystore for this instance (see the error above); the mechanic never rewrites keystore/key material. Re-run `kopos security audit` after fixing.",
+			Remediation: "resolve the keystore for this instance (see the error above); the mechanic never rewrites keystore/key material. Re-run `roboticus security audit` after fixing.",
 		}}
 	}
 	return nil

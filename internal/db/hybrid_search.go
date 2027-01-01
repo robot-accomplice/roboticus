@@ -9,7 +9,7 @@ package db
 
 import (
 	"context"
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 	"sort"
 	"strings"
 )

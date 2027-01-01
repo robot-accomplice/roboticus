@@ -148,7 +148,7 @@
       }).join('');
       var wizardCard = '<div class="card" style="margin-top:1rem">'
         + '<div class="card-title" style="margin-bottom:0.25rem">Agency scenario questionnaire</div>'
-        + '<div style="font-size:0.78rem;color:var(--muted);margin-bottom:0.5rem">Choose how Kopos should respond in each situation. Saved answers become enforced policy bounds; safety floors always stay fixed.</div>'
+        + '<div style="font-size:0.78rem;color:var(--muted);margin-bottom:0.5rem">Choose how Roboticus should respond in each situation. Saved answers become enforced policy bounds; safety floors always stay fixed.</div>'
         + scenarioRows
         + '<div style="margin-top:0.8rem"><button class="btn" data-agency-bounds-save="1">Save scenario bounds</button></div>'
         + '</div>';
@@ -508,7 +508,7 @@
         if (specialists.length === 0) {
           html += '<div class="card" style="text-align:center;padding:3rem"><div style="margin-bottom:0.5rem">' + robotAvatar(34) + '</div>';
           html += '<div style="color:var(--muted)">No taskable sub-agents configured</div>';
-          html += '<div style="font-size:0.75rem;color:var(--muted);margin-top:0.5rem">Import a prior agent export with <code style="background:var(--surface);padding:0.1rem 0.4rem;border-radius:4px">kopos migrate import &lt;export-root&gt; --areas agents</code>, or use + Add Agent above.</div>';
+          html += '<div style="font-size:0.75rem;color:var(--muted);margin-top:0.5rem">Import a prior agent export with <code style="background:var(--surface);padding:0.1rem 0.4rem;border-radius:4px">roboticus migrate import &lt;export-root&gt; --areas agents</code>, or use + Add Agent above.</div>';
           html += '</div>';
         }
 

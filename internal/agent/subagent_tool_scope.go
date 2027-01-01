@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // ErrToolNotAllowedForSubagent is the typed refusal for a tool call outside a subagent's

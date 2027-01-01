@@ -1,4 +1,4 @@
-# Kopos
+# Roboticus
 
 ```text
            ●
@@ -8,7 +8,7 @@
     │    ▭▭▭▭▭    │
     ╰──────┬──────╯
    ╭───────┴───────╮
- ‖ │ ============= │ ‖       K O P O S
+ ‖ │ ============= │ ‖       R O B O T I C U S
  ‖ │ ============= │ ‖       Autonomous Agent Runtime
  ‖ │ ============= │ ‖
    ╰───────────────╯
@@ -18,17 +18,17 @@
 > **One binary. One database. One agent that remembers, reasons, and acts.**
 
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev)
-[![License](https://img.shields.io/badge/License-Proprietary-red.svg)](LICENSE)
-[![Build Status](https://img.shields.io/github/actions/workflow/status/Outrider-Labs/kopos-engine/ci.yml?branch=develop&logo=github&label=CI)](https://github.com/Outrider-Labs/kopos-engine/actions)
-[![Tests](https://img.shields.io/badge/tests-1200%2B_files-brightgreen)](.)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/robot-accomplice/roboticus/ci.yml?branch=develop&logo=github&label=CI)](https://github.com/robot-accomplice/roboticus/actions)
+[![Tests](https://img.shields.io/badge/tests-2200%2B_files-brightgreen)](.)
 [![Fuzz](https://img.shields.io/badge/fuzz-10_targets-blue)](.)
 [![Channels](https://img.shields.io/badge/channels-8-purple)](.)
 [![Providers](https://img.shields.io/badge/providers-20%2B-orange)](.)
-[![Guards](https://img.shields.io/badge/guards-15-red)](.)
+[![Guards](https://img.shields.io/badge/guards-4-red)](.)
 
-Kopos is an autonomous agent runtime that ships as a single Go binary backed by a single SQLite database. It manages its own personality, memory, tools, scheduling, financial operations, and multi-channel communication. It runs local-first out of the box - a bundled llama.cpp chat sidecar and nomic embedder sidecar mean no external dependencies and no Ollama; cloud providers are optional, added by API key. Local models install from HuggingFace or Hugging Bay through a selectable catalog source.
+Roboticus is an autonomous agent runtime that ships as a single Go binary backed by a single SQLite database. It manages its own personality, memory, tools, scheduling, financial operations, and multi-channel communication. It runs local-first out of the box - a bundled llama.cpp chat sidecar and nomic embedder sidecar mean no external dependencies and no Ollama; cloud providers are optional, added by API key. Local models install from HuggingFace or Hugging Bay through a selectable catalog source.
 
-**Multi-model routing** | **5-tier memory** | **8 channels** | **15-guard output pipeline** | **Selectable model catalog** | **On-chain wallet** | **Full dashboard SPA**
+**Multi-model routing** | **5-tier memory** | **8 channels** | **4-guard hard safety net** | **CRT Eyes & Live Vision** | **On-chain wallet** | **Full dashboard SPA**
 
 ### Universal product rule
 
@@ -45,14 +45,15 @@ and structured errors-not boilerplate stitched in after inference. (See
 
 ---
 
-## What Makes Kopos Different
+## What Makes Roboticus Different
 
-Most agent frameworks are libraries you call. Kopos is a **runtime you deploy**. It boots, connects to your channels, loads your personality, and runs autonomously. When you message it on Telegram at 3am, it remembers your last conversation, checks its memory for context, routes to the best available model, enforces its guardrails, and responds in character.
+Most agent frameworks are libraries you call. Roboticus is a **runtime you deploy**. It boots, connects to your channels, loads your personality, and runs autonomously. When you message it on Telegram at 3am, it remembers your last conversation, checks its memory for context, routes to the best available model, enforces its guardrails, and responds in character.
 
 - **Personality system** with OS/Firmware/Operator/Directives layers (TOML-based, hot-reloadable)
 - **Claim-based security** with `min(max(grants), min(ceilings))` authority composition
 - **Metascore routing** across 6 dimensions (efficacy, cost, availability, locality, confidence, speed)
-- **15 output guards** protecting against fabrication, repetition, identity confusion, protocol leaks, and more
+- **4 hard-safety output guards** grounded in recorded tool/execution state (proactive shaping handles style and format)
+- **Live presence surfaces** with CRT scanline robotic eyes (`/eyes`), camera gaze & Known Faces (`/vision`), and always-on listen mode
 - **Durable scheduling** with lease-based distributed locking
 - **On-chain wallet** with EIP-3009 payment signing and yield optimization
 
@@ -68,7 +69,7 @@ Most agent frameworks are libraries you call. Kopos is a **runtime you deploy**.
 │                    Connector-Factory Pipeline                      │
 │  Validate → Injection Defense → Session → Decomposition →          │
 │  Skill Match → Shortcut → Authority → Delegation →                 │
-│  ReAct Loop → Guard Chain (15 guards) → Memory Ingest              │
+│  ReAct Loop → Guard Chain (4 guards) → Memory Ingest               │
 ├────────────────────────────────────────────────────────────────────┤
 │  Agent Loop         │  Memory (5-tier)     │  Tools (20+)          │
 │  ┌───────────────┐  │  Working             │  bash, read_file      │
@@ -106,7 +107,7 @@ Most agent frameworks are libraries you call. Kopos is a **runtime you deploy**.
 
 ## Research Attribution
 
-Kopos roadmap items that adopt or investigate whitepaper ideas must credit
+Roboticus roadmap items that adopt or investigate whitepaper ideas must credit
 the source at the point where the idea enters the product plan. Current tracked
 research influences include:
 
@@ -118,14 +119,14 @@ research influences include:
 | Learning-loop closure and reusable tool-use procedure synthesis | [Autonomous tool-use learning in LLM agents](https://arxiv.org/abs/2603.05344) |
 
 When research-derived mechanisms become implementation work, claims must be
-validated by Kopos evidence: benchmarks, RCA, soaks, regression tests, or
+validated by Roboticus evidence: benchmarks, RCA, soaks, regression tests, or
 release gates. Attribution is credit, not proof.
 
 ---
 
 ## Personality System
 
-Kopos agents have a layered personality defined in TOML files in the workspace directory:
+Roboticus agents have a layered personality defined in TOML files in the workspace directory:
 
 | Layer | File | Purpose | Example |
 | ------- | ------ | --------- | --------- |
@@ -169,8 +170,8 @@ The **metascore** is a weighted combination of all 6 axes, with weights configur
 ### Baseline & Exercise
 
 ```bash
-kopos models exercise -n 3    # Exercise all configured models 3x across the prompt matrix
-kopos models exercise gemma4  # Exercise single model across 7 intent classes
+roboticus models exercise -n 3    # Exercise all configured models 3x across the prompt matrix
+roboticus models exercise gemma4  # Exercise single model across 7 intent classes
 ```
 
 The exercise matrix tests 35 prompts across 7 intent classes (Execution, Delegation, Introspection, Conversation, Memory Recall, Tool Use, Coding) and complexity levels, with per-intent latency scorecards (Avg/P50/P95).
@@ -211,22 +212,21 @@ conversations are not competing with memory lifecycle changes.
 
 ## Guard Chain
 
-15 output guards organized in dependency order, with two chain presets (the reactive
-style/voice/jargon guards of earlier versions were deliberately culled - see
-`internal/pipeline/guard_registry.go`):
+4 grounded hard-safety output guards, shared across both `Full` and `Streaming` presets
+(reactive style, voice, and jargon guards were deliberately culled in favor of preemptive
+shaping - see `internal/pipeline/guards/guard_registry.go`):
 
 | Chain | Guards | When |
 | ------- | -------- | ------ |
-| **Full** | 15 | Standard inference |
-| **Streaming** | 3 | SSE (`subagent_claim`, `current_events_truth`, `output_contract`) |
+| **Full** | 4 | Standard inference |
+| **Streaming** | 4 | SSE streaming (same hard-safety set) |
 
 ### Guards
 
-**Truthfulness**: `execution_truth` (intent-gated), `action_verification` (claimed action vs tool execution), `financial_action_truth`, `current_events_truth` (stale-knowledge markers), `model_identity_truth`
-
-**Behavioral / quality**: `subagent_claim`, `task_deferral`, `empty_response` (retry, not rewrite), `output_contract` (exact bullet count), `code_audit_evidence_order`
-
-**Safety**: `system_prompt_leak`, `config_protection`, `filesystem_denial`, `execution_block`
+- **`action_verification`** - checks claimed side effects against recorded tool executions
+- **`system_prompt_leak`** - blocks system-prompt disclosure
+- **`financial_action_truth`** - grounds financial/payment claims against recorded wallet/x402 calls
+- **`tool_replay_leak`** - blocks raw internal tool-replay protocol noise in user-facing output
 
 Each guard can **Pass**, **Rewrite** (deterministic fix), or **RetryRequested** (re-run inference with guard-specific directives and token budgets).
 
@@ -279,7 +279,7 @@ Positive grants OR across authentication layers (any layer can grant). Negative 
 
 7 rules at ascending priority:
 
-1. **Authority** - risk level vs sender authority (Creator/SelfGenerated/Peer/External)
+1. **Authority** - risk level vs sender authority (Operator/SelfGenerated/Peer/External)
 2. **CommandSafety** - blocks Forbidden risk tools unconditionally
 3. **Financial** - numeric amount thresholds
 4. **PathProtection** - workspace-only enforcement, protected paths, traversal detection
@@ -315,6 +315,7 @@ Positive grants OR across authentication layers (any layer can grant). Negative 
 Embedded SPA served from the binary via `go:embed`. No build step, no npm, no CDN.
 
 - **12 pages** - Overview, Sessions, Memory, Skills, Agents, Scheduler, Metrics, Models, Integrations, Tasks, Wallet, Settings
+- **Live presence views** - `/eyes` (expressive Eyes HUD with Serious, CRT Robotic, and Friendly themes, 18 emotions, and live Listen / Always Respond / Camera toggles) and `/vision` (live camera feed with gaze tracking and Known Faces management)
 - **5 themes** - Light (default), Geek, CRT Orange, CRT Green, Psychedelic
 - **Real-time** - WebSocket event streaming with ticket-based auth (32-byte entropy, 30s TTL)
 - **Security** - CSP nonce injection, X-Frame-Options, HSTS, RFC 6585 rate limit headers
@@ -324,18 +325,33 @@ Embedded SPA served from the binary via `go:embed`. No build step, no npm, no CD
 
 ## Quick Start
 
+### Install a Release Binary
+
+```bash
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/robot-accomplice/roboticus/main/scripts/install.sh | sh
+
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/robot-accomplice/roboticus/main/scripts/install.ps1 | iex
+
+# In-place self-upgrade later
+roboticus upgrade
+```
+
+### Build from Source
+
 ```bash
 # Build
-go build -o kopos .
+go build -o roboticus .
 
 # Interactive setup
-./kopos setup
+./roboticus setup
 
 # Start the agent
-./kopos serve
+./roboticus serve
 
 # Or with custom settings
-./kopos serve --port 8080
+./roboticus serve --port 8080
 ```
 
 Open `http://localhost:18789` for the dashboard.
@@ -344,19 +360,19 @@ Open `http://localhost:18789` for the dashboard.
 
 ```bash
 # Set up personality
-./kopos setup personality
+./roboticus setup personality
 
 # Add a provider API key
-./kopos keystore set OPENAI_API_KEY   # type the key at the prompt; it does not show
+./roboticus keystore set OPENAI_API_KEY   # type the key at the prompt; it does not show
 
 # Scan for available models
-./kopos models scan
+./roboticus models scan
 
 # Baseline all models
-./kopos models exercise -n 2
+./roboticus models exercise -n 2
 
 # Check status
-./kopos status
+./roboticus status
 ```
 
 The personality interview starts by asking you to picture the kind of
@@ -373,19 +389,19 @@ correct them.
 
 ## Configuration
 
-Configuration lives at `~/.kopos/kopos.toml` with `KOPOS_` environment variable overrides.
+Configuration lives at `~/.roboticus/roboticus.toml` with `ROBOTICUS_` environment variable overrides.
 
 ```toml
 [agent]
-name = "Kopos"
-workspace = "~/.kopos/workspace"
+name = "Roboticus"
+workspace = "~/.roboticus/workspace"
 
 [server]
 port = 18789
 bind = "localhost"
 
 [models]
-primary = "bundled-llama.cpp/Qwen2.5-3B-Instruct-Q4_K_M.gguf"   # bundled llama.cpp sidecar (names the real GGUF); local-first, no API key, no Ollama. `kopos setup` writes this for you.
+primary = "bundled-llama.cpp/Qwen2.5-3B-Instruct-Q4_K_M.gguf"   # bundled llama.cpp sidecar (names the real GGUF); local-first, no API key, no Ollama. `roboticus setup` writes this for you.
 fallbacks = ["openai/gpt-4o-mini", "anthropic/claude-sonnet-4-20250514"]
 
 [models.local_chat_host]
@@ -508,7 +524,7 @@ Error responses use **RFC 9457 Problem Details** (`application/problem+json`).
 ## Project Structure
 
 ```text
-kopos/
+roboticus/
 ├── cmd/                    # CLI commands (~40 commands)
 ├── internal/
 │   ├── agent/              # Agent loop, memory, retrieval, policy, skills, tools
@@ -526,7 +542,7 @@ kopos/
 │   ├── db/                 # SQLite store, schema, versioned migrations
 │   ├── llm/                # LLM client (5 formats), router, cache, embedding
 │   ├── mcp/                # Model Context Protocol client
-│   ├── pipeline/           # 13-stage pipeline, 15 guards, intent registry
+│   ├── pipeline/           # 13-stage pipeline, 4 hard-safety guards, intent registry
 │   ├── plugin/             # Plugin registry, script execution, catalog
 │   ├── schedule/           # Durable scheduler, heartbeat, domain loops
 │   ├── security/           # OS-level sandboxing
@@ -544,7 +560,7 @@ kopos/
 ## Testing
 
 ```bash
-go test ./...                            # Full suite (1,200+ test files, 100+ packages)
+go test ./...                            # Full suite (2,200+ test files, 100+ packages)
 go test -race ./...                      # With race detector
 go test -v -run '^TestSmoke_' .      # Smoke test (boots server, hits 60+ endpoints)
 SOAK_ROUNDS=10 ./scripts/run-soak-fuzz.sh  # Soak + fuzz battery
@@ -552,7 +568,7 @@ SOAK_ROUNDS=10 ./scripts/run-soak-fuzz.sh  # Soak + fuzz battery
 
 ### CI Pipeline
 
-Lint (golangci-lint) > Test (race detector, ubuntu + macOS) > Smoke > Fuzz (10 targets) > Soak > Architecture > Build > Security (govulncheck)
+Lint (golangci-lint) > Test (race detector, ubuntu + macOS + Windows) > Smoke > Fuzz (10 targets) > Soak > Architecture > Build > Security (govulncheck)
 
 ### Test Infrastructure
 
@@ -566,7 +582,7 @@ Lint (golangci-lint) > Test (race detector, ubuntu + macOS) > Smoke > Fuzz (10 t
 
 ## Rust Parity
 
-Kopos is a Go implementation of an earlier Rust reference implementation, which is no longer published. Parity against it was tracked exhaustively:
+Roboticus is a Go implementation of an earlier Rust reference implementation, which is no longer published. Parity against it was tracked exhaustively:
 
 - **101 behavioral gaps** identified through function-body-level profiling
 - **61 gaps closed** (all critical, most high-priority)
@@ -579,9 +595,12 @@ See `docs/round4-exhaustive/gaps/gap-register.md` for the complete audit.
 
 ## License
 
-Proprietary and confidential. Copyright (c) 2025-2026 Outrider Labs. All rights
-reserved. See [LICENSE](LICENSE).
+Licensed under the **Apache License, Version 2.0**. Copyright (c) 2025-2026 Roboticus Contributors. See [LICENSE](LICENSE).
 
 ---
+
+## Acknowledgments
+
+- **Casey ([cgro00/desk-robot](https://github.com/cgro00/desk-robot))** - inspiration for Roboticus's expressive eye emotion presets (modeled on the Rocky pack in `internal/api/dashboard/eyes.html`) and continuous camera gaze tracker (`internal/camera/tracker.go`).
 
 Built with Go, SQLite, and an unreasonable commitment to getting every detail right.

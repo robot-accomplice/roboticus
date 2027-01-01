@@ -19,7 +19,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestGetSystemWarnings_EmptyReturnsEmptyArrayNotNull(t *testing.T) {

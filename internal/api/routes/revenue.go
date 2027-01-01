@@ -9,9 +9,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/walletstate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/walletstate"
 )
 
 // ListServiceCatalog returns available services.

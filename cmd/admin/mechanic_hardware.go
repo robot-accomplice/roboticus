@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/daemon"
-	"kopos/internal/hardware"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
+	"roboticus/internal/hardware"
+	"roboticus/internal/llm"
 )
 
 // gpuBinaryRepairTimeout bounds the on-demand GPU binary fetch+extract during a
@@ -155,7 +155,7 @@ func mechanicGPUDetail(a hardware.Assessment) string {
 		if a.GPUBinaryBundled {
 			return "Vulkan GPU binary bundled; offload used if a compatible GPU is present (confirmed when the chat host starts)"
 		}
-		return "Vulkan-capable platform but the GPU binary is NOT deployed (embedder/bin-gpu); the chat host runs CPU-bound at a large speed penalty; run `kopos mechanic repair` to fetch and deploy the GPU binary"
+		return "Vulkan-capable platform but the GPU binary is NOT deployed (embedder/bin-gpu); the chat host runs CPU-bound at a large speed penalty; run `roboticus mechanic repair` to fetch and deploy the GPU binary"
 	default:
 		return "CPU inference (no GPU offload backend on this platform)"
 	}

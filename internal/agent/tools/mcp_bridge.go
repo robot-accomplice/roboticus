@@ -7,7 +7,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/mcp"
+	"roboticus/internal/mcp"
 )
 
 // mcpToolCaller is the narrow seam McpBridgeTool needs from the MCP connection

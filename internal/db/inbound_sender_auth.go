@@ -3,7 +3,7 @@ package db
 import (
 	"context"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // InboundSenderAuthRepository owns the per-message sender-authentication record (KOP-324).

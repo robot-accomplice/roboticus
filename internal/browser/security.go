@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"strings"
 
-	"kopos/internal/netguard"
+	"roboticus/internal/netguard"
 )
 
 // ClassifyNavigateHost reports whether a navigation URL targets an internal, loopback,

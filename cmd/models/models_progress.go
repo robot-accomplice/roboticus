@@ -4,9 +4,9 @@ package models
 
 import (
 	"fmt"
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/modelbench"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/modelbench"
 	"os"
 	"strconv"
 	"strings"
@@ -165,7 +165,7 @@ func renderPromptProgressHeader(totalPrompts int) {
 		benchmarkProgressTokensWidth,
 		"TOK/S",
 		benchmarkProgressRuntimeWidth,
-		"KOPOS",
+		"ROBOTICUS",
 		benchmarkProgressTotalWidth,
 		"TOTAL",
 		"RATIONALE",
@@ -223,7 +223,7 @@ func formatPromptProgressPrefix(status, outcome string, quality *float64, latenc
 		benchmarkProgressTokensWidth,
 		truncateBenchmarkField(latency.Tokens, benchmarkProgressTokensWidth),
 		benchmarkProgressRuntimeWidth,
-		latency.Kopos,
+		latency.Roboticus,
 		benchmarkProgressTotalWidth,
 		latency.Total,
 	)
@@ -406,7 +406,7 @@ type promptLatencyColumns struct {
 	LLM     string
 	Prefill string
 	Tokens  string
-	Kopos   string
+	Roboticus   string
 	Total   string
 }
 
@@ -438,7 +438,7 @@ func formatPromptLatency(o llm.PromptOutcome) promptLatencyColumns {
 		LLM:     formatBenchmarkSeconds(llmMs),
 		Prefill: prefill,
 		Tokens:  formatTokensPerSec(o.DecodeTokensPerSec),
-		Kopos:   formatBenchmarkSeconds(koposMs),
+		Roboticus:   formatBenchmarkSeconds(koposMs),
 		Total:   formatBenchmarkSeconds(totalMs),
 	}
 }

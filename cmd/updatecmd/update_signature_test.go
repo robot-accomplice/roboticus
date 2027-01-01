@@ -12,11 +12,11 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/update"
+	"roboticus/internal/update"
 )
 
 func TestDownloadAndVerifyReleaseChecksums_EnforcesPinnedSignature(t *testing.T) {
-	sumsBody := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  kopos-linux-amd64\n"
+	sumsBody := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  roboticus-linux-amd64\n"
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
@@ -83,7 +83,7 @@ func TestDownloadAndVerifyReleaseChecksums_EnforcesPinnedSignature(t *testing.T)
 	if err != nil {
 		t.Fatalf("expected valid signed checksums to pass, got: %v", err)
 	}
-	if checksums["kopos-linux-amd64"] != "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" {
+	if checksums["roboticus-linux-amd64"] != "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" {
 		t.Fatalf("unexpected checksum map: %+v", checksums)
 	}
 }
