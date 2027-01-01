@@ -662,9 +662,9 @@
         ctx.drawImage(buf, 0, 0, ow, oh, cx - w / 2 - pad, cy - h / 2 - pad, ow, oh);
         ctx.restore();
 
-        // Rasterized OLED pixel-grid pupil cutout drawn AFTER glow so it has
-        // flat solid #05070b pixels with zero glow/gradient bleeding inward and
-        // stepped pixel edges aligned to the eye's scanline pitch.
+        // Rasterized OLED pixel-grid pupil cutout drawn AFTER glow so it matches
+        // the exact background color (#05070b) with zero glow/gradient bleeding
+        // inward, and snaps flush to the exact scanline row boundaries (eyeTop + row * step).
         if (blinkAmt < 0.55 && h > 12) {
           var cell = step;
           var radX = Math.max(1, Math.round((w * 0.19) / cell));
@@ -676,11 +676,12 @@
             ? -Math.max(0, h / 2 - radY * cell * 0.95)
             : ((py || 0) * h * 0.16);
           var colC = Math.round((w / 2 + pOffX) / cell);
-          var rowC = Math.round((h / 2 + pOffY) / cell);
+          var rowC = Math.floor((h / 2 + pOffY) / cell);
           ctx.save();
           ctx.shadowBlur = 0;
-          ctx.fillStyle = '#000000';
+          ctx.fillStyle = '#05070b';
           for (var dr = -radY; dr <= radY; dr++) {
+            var ry = eyeTop + (rowC + dr) * cell;
             for (var dc = -radX; dc <= radX; dc++) {
               // Stepped rasterized block shape (knocked-out corners, never a smooth circle)
               if (Math.abs(dc) === radX && Math.abs(dr) === radY) continue;
@@ -689,9 +690,8 @@
                 var ny = dr / (radY + 0.25);
                 if (nx * nx + ny * ny > 1.05) continue;
               }
-              var rx = Math.floor(eyeLeft + (colC + dc - 0.5) * cell);
-              var ry = Math.floor(eyeTop + (rowC + dr - 0.5) * cell);
-              ctx.fillRect(rx, ry, Math.ceil(cell), Math.ceil(cell));
+              var rx = eyeLeft + (colC + dc) * cell;
+              ctx.fillRect(rx, ry, cell, cell);
             }
           }
           ctx.restore();
