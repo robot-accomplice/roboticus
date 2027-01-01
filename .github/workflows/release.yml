@@ -760,10 +760,13 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Sign SHA-256 checksums (Ed25519)
-        if: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY_HEX != '' }}
         env:
           RELEASE_SIGNING_PRIVATE_KEY_HEX: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY_HEX }}
         run: |
+          if [ -z "${RELEASE_SIGNING_PRIVATE_KEY_HEX:-}" ]; then
+            echo "RELEASE_SIGNING_PRIVATE_KEY_HEX not configured; skipping Ed25519 checksum signing."
+            exit 0
+          fi
           go run ./cmd/sign-release --file dist/SHA256SUMS.txt --out dist/SHA256SUMS.txt.sig
           ls -lh dist/SHA256SUMS.txt.sig
 
@@ -904,11 +907,15 @@ jobs:
           echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
 
       - name: Trigger kopos.ai release sync
-        if: ${{ env.IS_PRERELEASE != 'true' && secrets.SITE_DISPATCH_PAT != '' }}
+        if: ${{ env.IS_PRERELEASE != 'true' }}
         env:
           GH_TOKEN: ${{ secrets.SITE_DISPATCH_PAT }}
         run: |
           set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "SITE_DISPATCH_PAT not configured; skipping site sync dispatch."
+            exit 0
+          fi
           gh api \
             --method POST \
             -H "Accept: application/vnd.github+json" \
