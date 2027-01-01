@@ -5,7 +5,7 @@
   "status": "planned",
   "posture": "PLANNED, refreshed 2026-10-16 after the v1.7.0 release: the operator added answer-fidelity and release-pipeline work found during the v1.7.0 cycle, reframed application dedup as general action idempotency, and set canned-reply removal as urgent. PLANNED, 2026-08-10. Scope agreed by the operator at the close of the v1.7.0 work session: the four findings that surfaced while proving the v1.7.0 context/judge fixes against the live KOP-96 (#330) gate, none of which were in v1.7.0 scope. Three of the four are consequences of one root the session established: until 2026-08-10 a long workflow banked nothing, so there was no durable per-item record to resume from, to deduplicate against, or to detect as absent.",
   "targetDate": "",
-  "summary": "Durable workflow progress, answer fidelity and the release pipeline. Urgent: remove every path that substitutes framework text for the model's reply. Then: (1) record-as-you-go mechanism; (2) do not repeat an outward-facing action the durable record shows is done; (3) intercept the native file chooser; (4) ratchet never-fired diagnostic events; a text-recovered tool call must not displace a correct answer; one pinned toolchain for every build; remove the kopos-site coupling from the release; fix release.yml shellcheck warnings; tighten the roadmap-stem check.",
+  "summary": "Durable workflow progress, answer fidelity and the release pipeline. Urgent: remove every path that substitutes framework text for the model's reply. Then: (1) record-as-you-go mechanism; (2) do not repeat an outward-facing action the durable record shows is done; (3) intercept the native file chooser; (4) ratchet never-fired diagnostic events; a text-recovered tool call must not displace a correct answer; one pinned toolchain for every build; remove the roboticus-site coupling from the release; fix release.yml shellcheck warnings; tighten the roadmap-stem check.",
   "targetWindow": "Patch release following 1.7.0. No firm date. Sequenced so the per-item record mechanism lands before dedup, which consumes it; the job-room bootstrap run follows this release, not 1.7.0.",
   "lastUpdated": "2026-10-16T15:00:00.000Z",
   "updateSource": "maintainer",
@@ -146,7 +146,7 @@
       },
       {
         "id": "release-site-decoupling",
-        "title": "Remove the kopos-site coupling from the engine release",
+        "title": "Remove the roboticus-site coupling from the engine release",
         "kind": "bug-fix",
         "status": "planned",
         "priority": "high",
@@ -154,7 +154,7 @@
         "workstreamId": "release-pipeline",
         "dependsOn": [],
         "source": "operator-2026-10-16",
-        "summary": "Operator, 2026-10-16: kopos-site is not actively maintained and plays no role in engine releases. The v1.7.0 release was blocked by the SITE_DISPATCH_PAT preflight (HTTP 401). Remove the preflight check and the dispatch step from release.yml, update release-ceremony.md and the runbook, and pin the removal with a test."
+        "summary": "Operator, 2026-10-16: roboticus-site is not actively maintained and plays no role in engine releases. The v1.7.0 release was blocked by the SITE_DISPATCH_PAT preflight (HTTP 401). Remove the preflight check and the dispatch step from release.yml, update release-ceremony.md and the runbook, and pin the removal with a test."
       }
     ]
   },

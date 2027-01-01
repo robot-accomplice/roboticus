@@ -1,6 +1,6 @@
-# Kopos Dashboard UI Design Language
+# Roboticus Dashboard UI Design Language
 
-This document records the settled design decisions for the Kopos web dashboard (`internal/api/dashboard/`). Follow these rules whenever you add or change dashboard pages, controls, or copy.
+This document records the settled design decisions for the Roboticus web dashboard (`internal/api/dashboard/`). Follow these rules whenever you add or change dashboard pages, controls, or copy.
 
 ## 1. Visual Direction and Theming
 
@@ -34,7 +34,7 @@ This document records the settled design decisions for the Kopos web dashboard (
    - Strip trailing silent-run directives (`If nothing needs the principal's attention, reply with exactly QUIET_RUN and nothing else.`).
    - Unwrap scheduled-task JSON envelopes (`{"task":"..."}`) into plain prose.
    - Label scheduled-task prompts `SCHEDULED TASK` / `Scheduled task` instead of `YOU` / `user`.
-2. **No raw CLI instructions in Workspace.** Replace raw `kopos ...` commands in user-facing empty states or alerts with in-UI actions or plain-language explanations, keeping technical details inside collapsible `<details class="err-details">` disclosures.
+2. **No raw CLI instructions in Workspace.** Replace raw `roboticus ...` commands in user-facing empty states or alerts with in-UI actions or plain-language explanations, keeping technical details inside collapsible `<details class="err-details">` disclosures.
 
 ## 5. Chat Composer Controls
 

@@ -3,11 +3,11 @@
 ## Status: PROFILED (Wave 1)
 
 ## Files Covered
-- kopos-llm/src/format.rs (2075 lines) — request marshaling, response parsing, SSE, multimodal
-- kopos-llm/src/client.rs (705 lines) — HTTP transport, x402 payment, auth modes
-- kopos-llm/src/embedding.rs (735 lines) — provider embedding, n-gram fallback
-- kopos-llm/src/transform.rs (366 lines) — reasoning extraction, format normalization, injection filter
-- kopos-llm/src/compression.rs — entropy-based token importance scoring
+- roboticus-llm/src/format.rs (2075 lines) — request marshaling, response parsing, SSE, multimodal
+- roboticus-llm/src/client.rs (705 lines) — HTTP transport, x402 payment, auth modes
+- roboticus-llm/src/embedding.rs (735 lines) — provider embedding, n-gram fallback
+- roboticus-llm/src/transform.rs (366 lines) — reasoning extraction, format normalization, injection filter
+- roboticus-llm/src/compression.rs — entropy-based token importance scoring
 
 ## Key Constants
 | Name | Value | Purpose |

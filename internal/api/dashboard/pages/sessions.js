@@ -4,7 +4,7 @@
     _sessionsTab: 'list',
     _sessionMessages: [],
     _sessionDraftKey: function(sessionID) {
-      return 'kopos.sessionDraft.' + String(sessionID || '');
+      return 'roboticus.sessionDraft.' + String(sessionID || '');
     },
     _saveActiveSessionDraft: function(value) {
       if (!this._activeSession || !this._activeSession.id) return;

@@ -127,7 +127,7 @@ func (i *Index) rawFor(sourceID string) string {
 func (i *Index) SourceSummaryFor(query string, limit int) string {
 	results := i.Search(query, limit)
 	if len(results) == 0 {
-		return "Source-backed Kopos product knowledge: no matching source was found. This is a documentation coverage gap; do not infer product behavior from memory or generic capability claims."
+		return "Source-backed Roboticus product knowledge: no matching source was found. This is a documentation coverage gap; do not infer product behavior from memory or generic capability claims."
 	}
 	// Return what the sources SAY. A bibliography was the whole answer here for the pack's entire
 	// life, and the agent has no way to open a path: the pack is embedded in the binary, so
@@ -135,7 +135,7 @@ func (i *Index) SourceSummaryFor(query string, limit int) string {
 	// reader cannot consult is indistinguishable from having none.
 	terms := queryTerms(query)
 	var b strings.Builder
-	b.WriteString("Source-backed Kopos product knowledge:\n")
+	b.WriteString("Source-backed Roboticus product knowledge:\n")
 	spent := 0
 	quoted := 0
 	for _, result := range results {

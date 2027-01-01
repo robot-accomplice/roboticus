@@ -401,7 +401,7 @@
       "id": "cli-root-help",
       "kind": "cli_help",
       "command": [
-        "kopos",
+        "roboticus",
         "--help"
       ],
       "categories": [
@@ -412,7 +412,7 @@
       "id": "cli-subcommand-help",
       "kind": "cli_help_recursive",
       "command": [
-        "kopos",
+        "roboticus",
         "<command>",
         "--help"
       ],

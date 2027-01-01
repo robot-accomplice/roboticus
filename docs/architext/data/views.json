@@ -2,7 +2,7 @@
   "views": [
     {
       "id": "system-map",
-      "name": "Kopos System Map",
+      "name": "Roboticus System Map",
       "type": "system-map",
       "summary": "High-level map of operators, first-party surfaces, adapters, runtime services, persistence, external providers, and release validation.",
       "lanes": [
@@ -116,10 +116,10 @@
       ]
     },
     {
-      "id": "c4-context-kopos",
-      "name": "Kopos C4 Context",
+      "id": "c4-context-roboticus",
+      "name": "Roboticus C4 Context",
       "type": "c4-context",
-      "summary": "Shows Kopos as the local-first software system boundary, the people/API clients that use it, and model-provider dependencies outside the system.",
+      "summary": "Shows Roboticus as the local-first software system boundary, the people/API clients that use it, and model-provider dependencies outside the system.",
       "lanes": [
         {
           "id": "people-and-external-clients",
@@ -131,9 +131,9 @@
         },
         {
           "id": "system-boundary",
-          "name": "Kopos System",
+          "name": "Roboticus System",
           "nodeIds": [
-            "kopos-system"
+            "roboticus-system"
           ]
         },
         {
@@ -150,10 +150,10 @@
     },
     {
       "id": "c4-container-runtime-boundaries",
-      "name": "Kopos Runtime Containers",
+      "name": "Roboticus Runtime Containers",
       "type": "c4-container",
-      "scopeNodeId": "kopos-system",
-      "summary": "Shows only the separately running applications and data stores of Kopos, as C4 defines a container. In-process services such as the unified pipeline, scheduler and API server are components of the daemon runtime and are not shown here.",
+      "scopeNodeId": "roboticus-system",
+      "summary": "Shows only the separately running applications and data stores of Roboticus, as C4 defines a container. In-process services such as the unified pipeline, scheduler and API server are components of the daemon runtime and are not shown here.",
       "lanes": [
         {
           "id": "people",
@@ -184,7 +184,7 @@
           "name": "Daemon Child Processes",
           "nodeIds": [
             "whisper-sidecar-process",
-            "kopos-speech-swift-helper",
+            "roboticus-speech-swift-helper",
             "managed-cdp-browser"
           ]
         },
@@ -209,9 +209,9 @@
     },
     {
       "id": "c4-container-build-and-release-tooling",
-      "name": "Kopos Build and Release Tooling Containers",
+      "name": "Roboticus Build and Release Tooling Containers",
       "type": "c4-container",
-      "scopeNodeId": "kopos-system",
+      "scopeNodeId": "roboticus-system",
       "summary": "Shows the build, soak, benchmark, and release-validation harness alongside the runtime and model containers it exercises.",
       "lanes": [
         {
@@ -541,7 +541,7 @@
       "id": "deployment-local",
       "name": "Local Deployment Topology",
       "type": "deployment",
-      "summary": "Shows local process/service deployment and external dependencies for a typical Kopos install.",
+      "summary": "Shows local process/service deployment and external dependencies for a typical Roboticus install.",
       "lanes": [
         {
           "id": "operator-host",
@@ -998,7 +998,7 @@
             "macos-speech-transcriber",
             "macos-speech-helper-spawn",
             "macos-speech-status-probe",
-            "kopos-speech-swift-helper",
+            "roboticus-speech-swift-helper",
             "speech-helper-packaging",
             "speech-capability-finding"
           ]

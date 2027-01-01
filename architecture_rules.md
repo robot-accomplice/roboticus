@@ -1,7 +1,7 @@
 # Architecture Rules for Contributors and AI Assistants
 
 This document codifies the development requirements for clean code and clean
-architecture in Kopos. It is both a normative rulebook and an
+architecture in Roboticus. It is both a normative rulebook and an
 architectural explanation for human contributors and AI coding assistants
 working in this repository.
 
@@ -13,7 +13,7 @@ update both documents to remove the ambiguity before merging.
 The visual companion to this document is
 [docs/architecture-rules-diagrams.md](docs/architecture-rules-diagrams.md).
 
-Kopos is built around a simple architectural model:
+Roboticus is built around a simple architectural model:
 
 - connectors are transport adapters
 - the pipeline is the single behavioral authority
@@ -52,7 +52,7 @@ These rules apply most strongly to:
 
 ### Rationale
 
-These are the areas where Kopos is most vulnerable to architectural drift.
+These are the areas where Roboticus is most vulnerable to architectural drift.
 The common failure mode is not missing code. It is code being added at the
 wrong seam.
 
@@ -75,7 +75,7 @@ architecture.
 
 ### Rationale
 
-Kopos has multiple entry points into the same behavioral core. A bug in
+Roboticus has multiple entry points into the same behavioral core. A bug in
 one path is often a divergence from the shared path, not a justification for a
 local patch. The correct first question is not "how do I fix this route?" but
 "where does this behavior actually belong?"
@@ -140,9 +140,9 @@ Moving helper functions into the connector package is not sufficient if the
 route still executes business sequencing through those helpers.
 
 Local first-party surfaces are not connectors merely because they are user
-interfaces. The CLI and TUI run in the local Kopos process and SHOULD use
+interfaces. The CLI and TUI run in the local Roboticus process and SHOULD use
 shared application services, local repositories, and `pipeline.RunPipeline()`
-directly. They MUST NOT call Kopos `/api/**` as a loopback transport for
+directly. They MUST NOT call Roboticus `/api/**` as a loopback transport for
 normal product behavior, and they MUST NOT be forced through browser-only
 websocket/webchannel seams when a direct local service seam exists.
 
@@ -270,7 +270,7 @@ predicate concatenation is not allowed.
 
 #### Rationale
 
-Kopos uses a factory-oriented architecture. The unified pipeline is the
+Roboticus uses a factory-oriented architecture. The unified pipeline is the
 factory. It takes normalized input, runs the behavioral stages of an agent
 turn, and produces an outcome. Connectors are adapters around that factory.
 They translate transport shapes into pipeline-friendly input and translate
@@ -334,7 +334,7 @@ one connector unless that exception is explicitly documented in
 #### Rationale
 
 The pipeline is the single behavioral authority for agent turns. It is where
-Kopos expresses:
+Roboticus expresses:
 
 - what an agent turn is
 - how turns are persisted
@@ -364,7 +364,7 @@ API and dashboard webchannels are distinct connector classes, not interchangeabl
 paths. `/api/**` routes MUST be treated as externally addressable,
 independently permission-controlled control/data surfaces for remote management,
 automation, debugging, bootstrap, and explicit API-client actions. They MUST NOT
-be used as an internal bus by Kopos itself, including dashboard, TUI, CLI,
+be used as an internal bus by Roboticus itself, including dashboard, TUI, CLI,
 mechanic, upgrade, scheduler, benchmark, or daemon-local control flows.
 Dashboard webchannels MUST be treated as dashboard-private delivery channels for
 state snapshots and UI event streams.
@@ -382,7 +382,7 @@ static, manually refreshed, or too expensive/noisy to maintain as a live event
 stream.
 
 TUI and CLI commands MUST use local repositories, in-process services, or an
-explicit daemon-control seam. They MUST NOT loop back into Kopos `/api/**`
+explicit daemon-control seam. They MUST NOT loop back into Roboticus `/api/**`
 routes to perform work. A command that is intentionally acting as an external API
 client must say so in its command contract and tests.
 
@@ -395,7 +395,7 @@ requires an explicit non-REST daemon-control seam that delegates to the same
 runtime service instance the daemon uses. Until that seam exists, the command
 must fail loudly rather than report fake local success.
 
-This rule may only be reconsidered after Kopos ships a real authentication
+This rule may only be reconsidered after Roboticus ships a real authentication
 mechanism for local control plus SSL/TLS support for the exposed control
 surface. API-key-style headers, localhost assumptions, or UI adjacency are not
 sufficient justification for internal REST mutation paths.
@@ -465,7 +465,7 @@ shared logic. Pipeline-owned modules MUST NOT depend back on `internal/api`.
 
 #### Rationale
 
-Kopos follows clean architecture by keeping dependencies pointed inward
+Roboticus follows clean architecture by keeping dependencies pointed inward
 toward reusable behavior and away from transport-specific details.
 
 In practical terms:
@@ -596,7 +596,7 @@ require a broader refactor.
 
 #### Rationale
 
-In Kopos, duplication across connectors is especially dangerous because it
+In Roboticus, duplication across connectors is especially dangerous because it
 creates false parity. Two entry points may appear equivalent while quietly
 drifting apart over time.
 
@@ -655,7 +655,7 @@ Contributors MUST NOT:
 
 #### Rationale
 
-Kopos has many surfaces over the same engine. Without discipline, bug fixes
+Roboticus has many surfaces over the same engine. Without discipline, bug fixes
 naturally drift toward connector-local patches. That is how parity rot happens.
 
 ### 7.2 Streaming Is Not a Separate Product
@@ -755,7 +755,7 @@ replace them.
 
 Architecture is not real unless the repository can defend it.
 
-Kopos uses both structural tests and behavioral tests:
+Roboticus uses both structural tests and behavioral tests:
 
 - structural tests protect boundaries and dependency direction
 - behavioral tests verify that the intended owner still owns the behavior

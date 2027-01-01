@@ -26,7 +26,7 @@ func TestRenamedSelfKnowledgeFactsAreRetrievable(t *testing.T) {
 			name:      "config file and directory",
 			query:     "where is my config file roboticus.toml config directory",
 			wantAny:   []string{"~/.roboticus/roboticus.toml", "roboticus.toml"},
-			forbidAll: []string{"~/.roboticus/roboticus.toml", "https://roboticus.ai/install.sh"},
+			forbidAll: []string{"~/.kopos/kopos.toml", "https://roboticus.ai/install.sh"},
 		},
 		{
 			name:      "installer URL",

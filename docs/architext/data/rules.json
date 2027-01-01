@@ -8,7 +8,7 @@
       "criticality": "high",
       "order": 48,
       "source": "maintainer",
-      "rationale": "Requested by the operator across multiple sessions and repeatedly dropped because it was never recorded as a rule - so every session re-derived \"bundled\" as acceptable. The split was load-bearing, not cosmetic: EngineBundled was the literal \"bundled\" while the runtime/provider name is \"bundled-llama.cpp\", so SelectEmbeddingProvider (which checks for the provider name) never matched the engine value and fell through to auto-selecting the injected ollama turnkey provider - making a config that names no ollama probe http://localhost:11434 every ~60s (reproduced offline 2026-08-12 from the local-chat-host soak config; refuted the dev-config hypothesis - kopos init and setup write the same ollama-selecting config). Unifying the identifier fixes the terminology and the resolver at once.",
+      "rationale": "Requested by the operator across multiple sessions and repeatedly dropped because it was never recorded as a rule - so every session re-derived \"bundled\" as acceptable. The split was load-bearing, not cosmetic: EngineBundled was the literal \"bundled\" while the runtime/provider name is \"bundled-llama.cpp\", so SelectEmbeddingProvider (which checks for the provider name) never matched the engine value and fell through to auto-selecting the injected ollama turnkey provider - making a config that names no ollama probe http://localhost:11434 every ~60s (reproduced offline 2026-08-12 from the local-chat-host soak config; refuted the dev-config hypothesis - roboticus init and setup write the same ollama-selecting config). Unifying the identifier fixes the terminology and the resolver at once.",
       "appliesTo": [
         "embedding engine resolution",
         "provider selection and defaults",
@@ -391,7 +391,7 @@
       "criticality": "critical",
       "order": 10,
       "source": "maintainer",
-      "rationale": "Source-backed by AGENTS.md and repeated release decisions: Kopos failures usually come from divergent execution paths, duplicated policy, or local patches that leave the same defect elsewhere.",
+      "rationale": "Source-backed by AGENTS.md and repeated release decisions: Roboticus failures usually come from divergent execution paths, duplicated policy, or local patches that leave the same defect elsewhere.",
       "appliesTo": [
         "architecture",
         "bug fixes",
@@ -476,7 +476,7 @@
     {
       "id": "mechanic-two-modes-only",
       "title": "The mechanic has exactly two modes: check and repair",
-      "summary": "The mechanic exposes EXACTLY two modes and no more: check (the default action for `kopos mechanic` with no argument; read-only diagnosis across every sub-area) and repair (on `kopos mechanic repair`; applies fixes). No additional mode, function, or subcommand may be added to the mechanic beyond these two without the maintainer's express permission. The canonical upgrade path for any new mechanic capability is to wire it INTO the check sweep and/or the repair sweep; the sub-areas (security, workspace, config-repair, autonomic, plugins-skills, hardware, diagnostics, disk) are phases of check/repair, never independent modes. check, on finding anything that needs attention, prompts the user to switch to repair mode; capability validation offers attempt-repair (repair-before-quarantine) for fixable findings, not only quarantine/delete/skip. NOTE (2026-07-06, v1.4.1): the collapse is complete \u2014 the former per-domain subcommands (`config-repair`, `autonomic`, `workspace`, `plugins-skills`, `security`) and the `fix` alias were REMOVED. Every domain, including the prompt-first autonomic ACT surface, now runs inside `check` (read-only diagnosis) and `repair` (apply on explicit operator confirmation). The mechanic is strictly check + repair, with no independent subcommand entry points.",
+      "summary": "The mechanic exposes EXACTLY two modes and no more: check (the default action for `roboticus mechanic` with no argument; read-only diagnosis across every sub-area) and repair (on `roboticus mechanic repair`; applies fixes). No additional mode, function, or subcommand may be added to the mechanic beyond these two without the maintainer's express permission. The canonical upgrade path for any new mechanic capability is to wire it INTO the check sweep and/or the repair sweep; the sub-areas (security, workspace, config-repair, autonomic, plugins-skills, hardware, diagnostics, disk) are phases of check/repair, never independent modes. check, on finding anything that needs attention, prompts the user to switch to repair mode; capability validation offers attempt-repair (repair-before-quarantine) for fixable findings, not only quarantine/delete/skip. NOTE (2026-07-06, v1.4.1): the collapse is complete \u2014 the former per-domain subcommands (`config-repair`, `autonomic`, `workspace`, `plugins-skills`, `security`) and the `fix` alias were REMOVED. Every domain, including the prompt-first autonomic ACT surface, now runs inside `check` (read-only diagnosis) and `repair` (apply on explicit operator confirmation). The mechanic is strictly check + repair, with no independent subcommand entry points.",
       "category": "Architecture",
       "criticality": "high",
       "order": 45,
@@ -496,7 +496,7 @@
     {
       "id": "api-is-external-only",
       "title": "API is external integration only",
-      "summary": "Kopos first-party surfaces must not use Kopos /api/** routes as an internal bus; APIs are for external integration, contract tests, automation, debugging, and explicit API clients.",
+      "summary": "Roboticus first-party surfaces must not use Roboticus /api/** routes as an internal bus; APIs are for external integration, contract tests, automation, debugging, and explicit API clients.",
       "category": "Architecture",
       "criticality": "critical",
       "order": 50,
@@ -626,7 +626,7 @@
     {
       "id": "no-canned-first-person-fallbacks",
       "title": "Framework speaks as the platform (\"we\"), not the agent (\"I\")",
-      "summary": "Framework-originated fallback messages speak in plain human language as the platform using first-person plural (\"we\"), never in the agent persona's first-person singular (\"I\"). The voice shift is deliberate: the agent+model pairing speaks as \"I\", so \"we\" signals to the user that this is Kopos the platform, not the agent. Messages stay brief, honest, jargon-free, and prefer dynamic model-grounded explanations whenever available.",
+      "summary": "Framework-originated fallback messages speak in plain human language as the platform using first-person plural (\"we\"), never in the agent persona's first-person singular (\"I\"). The voice shift is deliberate: the agent+model pairing speaks as \"I\", so \"we\" signals to the user that this is Roboticus the platform, not the agent. Messages stay brief, honest, jargon-free, and prefer dynamic model-grounded explanations whenever available.",
       "category": "Design",
       "criticality": "high",
       "order": 100,
@@ -708,7 +708,7 @@
       "criticality": "high",
       "order": 333,
       "source": "maintainer",
-      "summary": "No guard in Kopos is grandfathered in. Every guard \u2014 safety, disclosure, or truth-verification \u2014 must justify its own existence or be deleted: (1) in the short term, it must survive an adversarial review starting from the hypothesis that it is unneeded or will false-fire on truthful replies; (2) in the long term, it must prove net positive value through empirical observation from recorded state (true positives caught vs. false positives caused). A guard that never fires usefully, or whose false positives outweigh its real catches, is deleted.",
+      "summary": "No guard in Roboticus is grandfathered in. Every guard \u2014 safety, disclosure, or truth-verification \u2014 must justify its own existence or be deleted: (1) in the short term, it must survive an adversarial review starting from the hypothesis that it is unneeded or will false-fire on truthful replies; (2) in the long term, it must prove net positive value through empirical observation from recorded state (true positives caught vs. false positives caused). A guard that never fires usefully, or whose false positives outweigh its real catches, is deleted.",
       "rationale": "Operator directive (2026-12-21) following the Nemotron-Labs-Cascade-3 models exercise RCA, where CapabilityDenialTruthGuard's semantic path falsely blocked 3 of 4 truthful tool-grounded answers and had been misattributed as a model failure. Extends reactive-guards-default-off-earn-reinstatement to govern every active guard over its full lifecycle.",
       "appliesTo": [
         "internal/pipeline/guards",
@@ -769,7 +769,7 @@
       "criticality": "critical",
       "order": 20,
       "source": "maintainer",
-      "rationale": "Source-backed by AGENTS.md and docs/contributing.md. Kopos release work must not begin from implementation guesses when architecture boundaries are at stake.",
+      "rationale": "Source-backed by AGENTS.md and docs/contributing.md. Roboticus release work must not begin from implementation guesses when architecture boundaries are at stake.",
       "appliesTo": [
         "feature work",
         "bug fixes",
@@ -987,7 +987,7 @@
       "criticality": "critical",
       "order": 15,
       "source": "maintainer",
-      "rationale": "2026-06-23: an ABORT premortem of 'ship the current state' surfaced a release dealbreaker a normal readiness review missed entirely \u2014 kopos upgrade silently never delivered content packs (version-equality gate frozen at 0.11.0), reporting success while the fleet stayed stale. Five independent adversary subagents converged on it with no coordination. The premortem's assert-it-already-failed grammar plus genuinely independent attackers defeat the politeness/hedge failure of a single 'looks good' review; as a standing gate it ensures a future 'ship it' cannot skip the one check that catches silent, self-confirming failures. 2026-07-07: front-loading the ABORT before the soak on the LittleLamb default-on tool-caller returned NO-GO with 6 convertibility conditions \u2014 five stations plus a corroborating swarm review caught an exfil-guard bypass, a Rule-14 un-RCA-able over-fire, a fleet-wide correct-answer-discard, and a UTF-8 truncation bug BEFORE any soak ran, i.e. before the soak spent hours proving a hallucination. Front-loading is therefore standard practice: the premortem is the cheap adversarial pre-gate; the soak validates the ABORT-cleared HEAD.",
+      "rationale": "2026-06-23: an ABORT premortem of 'ship the current state' surfaced a release dealbreaker a normal readiness review missed entirely \u2014 roboticus upgrade silently never delivered content packs (version-equality gate frozen at 0.11.0), reporting success while the fleet stayed stale. Five independent adversary subagents converged on it with no coordination. The premortem's assert-it-already-failed grammar plus genuinely independent attackers defeat the politeness/hedge failure of a single 'looks good' review; as a standing gate it ensures a future 'ship it' cannot skip the one check that catches silent, self-confirming failures. 2026-07-07: front-loading the ABORT before the soak on the LittleLamb default-on tool-caller returned NO-GO with 6 convertibility conditions \u2014 five stations plus a corroborating swarm review caught an exfil-guard bypass, a Rule-14 un-RCA-able over-fire, a fleet-wide correct-answer-discard, and a UTF-8 truncation bug BEFORE any soak ran, i.e. before the soak spent hours proving a hallucination. Front-loading is therefore standard practice: the premortem is the cheap adversarial pre-gate; the soak validates the ABORT-cleared HEAD.",
       "appliesTo": [
         "release gates",
         "release procedure",
@@ -1411,7 +1411,7 @@
     {
       "id": "no-hardcoded-external-app-invocation",
       "title": "External application invocations must be configuration-driven",
-      "summary": "Nowhere may Kopos hardcode non-overridable configuration for calling an external application. Every external binary or bundled sidecar Kopos launches (llama-server, whisper-server, and any future external runtime) must derive its flags from configuration with sensible auto-derived defaults and expose an operator extra_args seam so any upstream binary flag can be passed or overridden without modifying code.",
+      "summary": "Nowhere may Roboticus hardcode non-overridable configuration for calling an external application. Every external binary or bundled sidecar Roboticus launches (llama-server, whisper-server, and any future external runtime) must derive its flags from configuration with sensible auto-derived defaults and expose an operator extra_args seam so any upstream binary flag can be passed or overridden without modifying code.",
       "category": "Architecture",
       "criticality": "high",
       "order": 49,

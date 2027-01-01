@@ -1,4 +1,4 @@
-# Contributing to Kopos
+# Contributing to Roboticus
 
 Canonical developer guide for humans and AI assistants. **Documentation hub:** [docs/README.md](README.md).
 
@@ -14,12 +14,12 @@ go test ./cmd/ ./internal/parity/  # Feature-parity contract + resolved-gap test
 
 ## Local model for the dev instance
 
-The dev instance (`~/.kopos-dev`) keeps a capable local MoE pinned so gates that need real local
+The dev instance (`~/.roboticus-dev`) keeps a capable local MoE pinned so gates that need real local
 cognition can run without a fresh multi-gigabyte download each time:
 
 ```bash
 go run . models catalog install unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF \
-  --file Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf --config ~/.kopos-dev/kopos.toml
+  --file Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf --config ~/.roboticus-dev/roboticus.toml
 ```
 
 `models catalog install` SHA-verifies the download and pins it as the dev instance's local chat host.
@@ -29,8 +29,8 @@ installed only against a scratch config reads as orphaned from every real instan
 Serve it through llama.cpp with **full Metal offload**:
 
 ```bash
-~/.kopos/embedder/bin/llama-server \
-  -m ~/.kopos-dev/embedder/Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf \
+~/.roboticus/embedder/bin/llama-server \
+  -m ~/.roboticus-dev/embedder/Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf \
   --host 127.0.0.1 --port 11500 -c 8192 -t 6 --jinja --no-mmap
 ```
 
@@ -131,12 +131,12 @@ see a call made only through a closure), confirm with `grep`, then run
 
 New config sections must be added to `internal/core/config.go` in the `Config` struct **and** given defaults in `DefaultConfig()`.
 
-Environment overrides use the `KOPOS_` prefix (e.g. `KOPOS_SERVER_PORT=8080`).
+Environment overrides use the `ROBOTICUS_` prefix (e.g. `ROBOTICUS_SERVER_PORT=8080`).
 
 ### Go module dependencies (not exhaustive)
 
 - `github.com/coder/websocket` — WebSocket (EventBus + CDP sessions)
-- `github.com/charmbracelet/bubbletea` — TUI (`kopos tui`)
+- `github.com/charmbracelet/bubbletea` — TUI (`roboticus tui`)
 - `github.com/charmbracelet/lipgloss` — TUI styling
 
 ## Key file locations
@@ -200,6 +200,6 @@ Before starting, read the release procedure. Do not improvise the sequence. In p
 - `develop` is audited and green before PR to `main`
 - Tag creation happens only after merge to `main`
 - Release monitoring includes artifacts, site sync, fingerprinting, and install verification
-- Two release gates are **local-only** (no CI mirror, since CI has no Ollama): `kopos models embedder-check` (reachability) and `bash scripts/run-embedder-soak.sh` (the embedder behavioral soak, which fails loud if the soaks skip rather than exercise the real embedder). Run both on a host with the embedder provisioned before the ceremony — see the `release-prep` skill (gates 10–11)
+- Two release gates are **local-only** (no CI mirror, since CI has no Ollama): `roboticus models embedder-check` (reachability) and `bash scripts/run-embedder-soak.sh` (the embedder behavioral soak, which fails loud if the soaks skip rather than exercise the real embedder). Run both on a host with the embedder provisioned before the ceremony — see the `release-prep` skill (gates 10–11)
 
 Late-cycle fixes: rerun the exact failing local gate plus formatting/lint and affected package tests before pushing. If the fix changes the release path after a branch advanced, resume from the correct earlier gate. Release publication must use one explicit tag authority; CI/release workflows must not rely on `@latest` for security tooling; the workflow should self-evaluate the published release object. Keep the local `golangci-lint` release-gate version and the pinned CI action version synchronized.

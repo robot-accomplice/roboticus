@@ -1,4 +1,4 @@
-# Kopos
+# Roboticus
 
 ```text
            ●
@@ -26,7 +26,7 @@
 [![Providers](https://img.shields.io/badge/providers-20%2B-orange)](.)
 [![Guards](https://img.shields.io/badge/guards-15-red)](.)
 
-Kopos is an autonomous agent runtime that ships as a single Go binary backed by a single SQLite database. It manages its own personality, memory, tools, scheduling, financial operations, and multi-channel communication. It runs local-first out of the box - a bundled llama.cpp chat sidecar and nomic embedder sidecar mean no external dependencies and no Ollama; cloud providers are optional, added by API key. Local models install from HuggingFace or Hugging Bay through a selectable catalog source.
+Roboticus is an autonomous agent runtime that ships as a single Go binary backed by a single SQLite database. It manages its own personality, memory, tools, scheduling, financial operations, and multi-channel communication. It runs local-first out of the box - a bundled llama.cpp chat sidecar and nomic embedder sidecar mean no external dependencies and no Ollama; cloud providers are optional, added by API key. Local models install from HuggingFace or Hugging Bay through a selectable catalog source.
 
 **Multi-model routing** | **5-tier memory** | **8 channels** | **15-guard output pipeline** | **Selectable model catalog** | **On-chain wallet** | **Full dashboard SPA**
 
@@ -45,9 +45,9 @@ and structured errors-not boilerplate stitched in after inference. (See
 
 ---
 
-## What Makes Kopos Different
+## What Makes Roboticus Different
 
-Most agent frameworks are libraries you call. Kopos is a **runtime you deploy**. It boots, connects to your channels, loads your personality, and runs autonomously. When you message it on Telegram at 3am, it remembers your last conversation, checks its memory for context, routes to the best available model, enforces its guardrails, and responds in character.
+Most agent frameworks are libraries you call. Roboticus is a **runtime you deploy**. It boots, connects to your channels, loads your personality, and runs autonomously. When you message it on Telegram at 3am, it remembers your last conversation, checks its memory for context, routes to the best available model, enforces its guardrails, and responds in character.
 
 - **Personality system** with OS/Firmware/Operator/Directives layers (TOML-based, hot-reloadable)
 - **Claim-based security** with `min(max(grants), min(ceilings))` authority composition
@@ -106,7 +106,7 @@ Most agent frameworks are libraries you call. Kopos is a **runtime you deploy**.
 
 ## Research Attribution
 
-Kopos roadmap items that adopt or investigate whitepaper ideas must credit
+Roboticus roadmap items that adopt or investigate whitepaper ideas must credit
 the source at the point where the idea enters the product plan. Current tracked
 research influences include:
 
@@ -118,14 +118,14 @@ research influences include:
 | Learning-loop closure and reusable tool-use procedure synthesis | [Autonomous tool-use learning in LLM agents](https://arxiv.org/abs/2603.05344) |
 
 When research-derived mechanisms become implementation work, claims must be
-validated by Kopos evidence: benchmarks, RCA, soaks, regression tests, or
+validated by Roboticus evidence: benchmarks, RCA, soaks, regression tests, or
 release gates. Attribution is credit, not proof.
 
 ---
 
 ## Personality System
 
-Kopos agents have a layered personality defined in TOML files in the workspace directory:
+Roboticus agents have a layered personality defined in TOML files in the workspace directory:
 
 | Layer | File | Purpose | Example |
 | ------- | ------ | --------- | --------- |
@@ -169,8 +169,8 @@ The **metascore** is a weighted combination of all 6 axes, with weights configur
 ### Baseline & Exercise
 
 ```bash
-kopos models exercise -n 3    # Exercise all configured models 3x across the prompt matrix
-kopos models exercise gemma4  # Exercise single model across 7 intent classes
+roboticus models exercise -n 3    # Exercise all configured models 3x across the prompt matrix
+roboticus models exercise gemma4  # Exercise single model across 7 intent classes
 ```
 
 The exercise matrix tests 35 prompts across 7 intent classes (Execution, Delegation, Introspection, Conversation, Memory Recall, Tool Use, Coding) and complexity levels, with per-intent latency scorecards (Avg/P50/P95).
@@ -326,16 +326,16 @@ Embedded SPA served from the binary via `go:embed`. No build step, no npm, no CD
 
 ```bash
 # Build
-go build -o kopos .
+go build -o roboticus .
 
 # Interactive setup
-./kopos setup
+./roboticus setup
 
 # Start the agent
-./kopos serve
+./roboticus serve
 
 # Or with custom settings
-./kopos serve --port 8080
+./roboticus serve --port 8080
 ```
 
 Open `http://localhost:18789` for the dashboard.
@@ -344,19 +344,19 @@ Open `http://localhost:18789` for the dashboard.
 
 ```bash
 # Set up personality
-./kopos setup personality
+./roboticus setup personality
 
 # Add a provider API key
-./kopos keystore set OPENAI_API_KEY   # type the key at the prompt; it does not show
+./roboticus keystore set OPENAI_API_KEY   # type the key at the prompt; it does not show
 
 # Scan for available models
-./kopos models scan
+./roboticus models scan
 
 # Baseline all models
-./kopos models exercise -n 2
+./roboticus models exercise -n 2
 
 # Check status
-./kopos status
+./roboticus status
 ```
 
 The personality interview starts by asking you to picture the kind of
@@ -373,19 +373,19 @@ correct them.
 
 ## Configuration
 
-Configuration lives at `~/.kopos/kopos.toml` with `KOPOS_` environment variable overrides.
+Configuration lives at `~/.roboticus/roboticus.toml` with `ROBOTICUS_` environment variable overrides.
 
 ```toml
 [agent]
-name = "Kopos"
-workspace = "~/.kopos/workspace"
+name = "Roboticus"
+workspace = "~/.roboticus/workspace"
 
 [server]
 port = 18789
 bind = "localhost"
 
 [models]
-primary = "bundled-llama.cpp/Qwen2.5-3B-Instruct-Q4_K_M.gguf"   # bundled llama.cpp sidecar (names the real GGUF); local-first, no API key, no Ollama. `kopos setup` writes this for you.
+primary = "bundled-llama.cpp/Qwen2.5-3B-Instruct-Q4_K_M.gguf"   # bundled llama.cpp sidecar (names the real GGUF); local-first, no API key, no Ollama. `roboticus setup` writes this for you.
 fallbacks = ["openai/gpt-4o-mini", "anthropic/claude-sonnet-4-20250514"]
 
 [models.local_chat_host]
@@ -508,7 +508,7 @@ Error responses use **RFC 9457 Problem Details** (`application/problem+json`).
 ## Project Structure
 
 ```text
-kopos/
+roboticus/
 ├── cmd/                    # CLI commands (~40 commands)
 ├── internal/
 │   ├── agent/              # Agent loop, memory, retrieval, policy, skills, tools
@@ -566,7 +566,7 @@ Lint (golangci-lint) > Test (race detector, ubuntu + macOS) > Smoke > Fuzz (10 t
 
 ## Rust Parity
 
-Kopos is a Go implementation of an earlier Rust reference implementation, which is no longer published. Parity against it was tracked exhaustively:
+Roboticus is a Go implementation of an earlier Rust reference implementation, which is no longer published. Parity against it was tracked exhaustively:
 
 - **101 behavioral gaps** identified through function-body-level profiling
 - **61 gaps closed** (all critical, most high-priority)

@@ -1,12 +1,12 @@
 # Browser And Carbonyl
 
-Kopos treats browser access as a runtime browser capability, not as a
+Roboticus treats browser access as a runtime browser capability, not as a
 plugin family and not as a replacement for web search.
 
 ## What Browser Access Is For
 
-Use browser access when Kopos needs rendered-page evidence, page text, or a
-runtime-backed browser action. Use web search when Kopos needs public-web
+Use browser access when Roboticus needs rendered-page evidence, page text, or a
+runtime-backed browser action. Use web search when Roboticus needs public-web
 discovery and a search API or operator-owned search gateway is configured.
 
 These are different capabilities:
@@ -15,7 +15,7 @@ These are different capabilities:
 - Browser access opens or reads rendered pages.
 - Carbonyl is one possible browser backend.
 
-Kopos must not use Google, DuckDuckGo, or similar consumer search-result
+Roboticus must not use Google, DuckDuckGo, or similar consumer search-result
 pages through browser automation or HTML scraping as its canonical search path.
 Those providers require API-backed access or no search-provider tool is
 advertised.
@@ -39,7 +39,7 @@ That means:
 - Unsupported Carbonyl actions fail visibly instead of silently falling back to
   native CDP.
 
-Carbonyl is not installed or invoked as a Kopos plugin. If it is enabled,
+Carbonyl is not installed or invoked as a Roboticus plugin. If it is enabled,
 it is a core browser backend selected through configuration.
 
 ## Current Carbonyl Scope
@@ -53,7 +53,7 @@ flows. It is intended for actions such as:
 
 Action families such as click, type, evaluate, or screenshot are not considered
 Carbonyl-parity features unless the runtime reports support for them. When a
-selected backend cannot perform an action, Kopos should return a typed
+selected backend cannot perform an action, Roboticus should return a typed
 backend failure with the selected backend and the unsupported action.
 
 ## Operator Checks
@@ -61,12 +61,12 @@ backend failure with the selected backend and the unsupported action.
 Before relying on Carbonyl:
 
 - Install the Carbonyl executable on the target host.
-- Configure the Kopos browser backend to use Carbonyl.
+- Configure the Roboticus browser backend to use Carbonyl.
 - Check runtime browser status for selected backend, availability, running
   state, and last failure.
 - Run a rendered-page navigation/read proof.
 
-If Carbonyl is selected but unavailable, Kopos should report the missing
+If Carbonyl is selected but unavailable, Roboticus should report the missing
 executable or launch failure. It should not quietly use the native browser and
 claim the Carbonyl path worked.
 

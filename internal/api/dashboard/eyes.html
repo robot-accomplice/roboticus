@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kopos Eyes</title>
+  <title>Roboticus Eyes</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -120,7 +120,7 @@
       var btnSeeVision = document.getElementById('btn-see-vision');
       if (btnSeeVision) {
         btnSeeVision.addEventListener('click', function () {
-          window.open('/vision', 'kopos-vision', 'width=840,height=560,popup=yes');
+          window.open('/vision', 'roboticus-vision', 'width=840,height=560,popup=yes');
         });
       }
       var btnCamera = document.getElementById('btn-camera');
@@ -153,7 +153,7 @@
       };
       var urlThemeMatch = window.location.search.match(/[?&]theme=(friendly|robotic|serious|auto)\b/i);
       var savedTheme = '';
-      try { savedTheme = localStorage.getItem('kopos.eye_theme') || ''; } catch (e) {}
+      try { savedTheme = localStorage.getItem('roboticus.eye_theme') || ''; } catch (e) {}
       var configuredTheme = (urlThemeMatch ? urlThemeMatch[1].toLowerCase() : '') || savedTheme || 'auto';
       var initialEyeTheme = EYE_THEMES[configuredTheme] ? configuredTheme : 'robotic';
 
@@ -303,7 +303,7 @@
         selTheme.addEventListener('change', function () {
           var val = selTheme.value || 'auto';
           model.configuredEyeTheme = val;
-          try { localStorage.setItem('kopos.eye_theme', val); } catch (e) {}
+          try { localStorage.setItem('roboticus.eye_theme', val); } catch (e) {}
           if (EYE_THEMES[val]) {
             model.eyeTheme = val;
           }
@@ -351,7 +351,7 @@
                 model.configuredEyeTheme = ct;
                 if (selTheme) selTheme.value = EYE_THEMES[ct] ? ct : 'auto';
                 if (EYE_THEMES[ct]) model.eyeTheme = ct;
-                try { localStorage.setItem('kopos.eye_theme', ct); } catch (e) {}
+                try { localStorage.setItem('roboticus.eye_theme', ct); } catch (e) {}
               }
               if (cfg.camera && typeof cfg.camera.enabled === 'boolean') model.camera = cfg.camera.enabled;
               if (cfg.voice && typeof cfg.voice.speech_style === 'string') model.speechStyle = cfg.voice.speech_style;
@@ -581,7 +581,7 @@
         ctx.restore();
       }
 
-      function drawRoboOledEye(cx, cy, e, isLeft, scale, blinkAmt, emotion) {
+      function drawRoboOledEye(cx, cy, e, isLeft, scale, blinkAmt, px, py, emotion) {
         var w = (e.w * 0.78) * scale;
         var h = Math.max(3.5, (e.h * 1.18) * scale * (1 - blinkAmt * 0.93));
         var r = Math.min(w * (emotion === 'amused' ? 0.50 : 0.40), h * 0.48);
@@ -631,6 +631,16 @@
         bctx.restore();
 
         bctx.globalCompositeOperation = 'destination-out';
+        if (blinkAmt < 0.55 && h > 10) {
+          var pupilR = Math.min(w, h) * 0.21;
+          var pOffX = (px || 0) * w * 0.18;
+          var pOffY = (emotion === 'thinking')
+            ? -Math.max(0, h / 2 - pupilR * 0.9)
+            : ((py || 0) * h * 0.16);
+          bctx.beginPath();
+          bctx.arc(bx + w / 2 + pOffX, by + h / 2 + pOffY, pupilR, 0, Math.PI * 2);
+          bctx.fill();
+        }
         if (e.lid > 0.3 && blinkAmt < 0.85) bctx.fillRect(0, 0, ow, by + e.lid * 1.15 * scale);
         if (Math.abs(e.st) > 0.3 && blinkAmt < 0.85) {
           var st = e.st * 1.35 * scale;
@@ -966,12 +976,14 @@
         } else if (model.eyeTheme === 'robotic') {
           var halfGapR = 23 * scale;
           var rScanX = (model.emotion === 'thinking') ? Math.sin(now / 700) * 7 * scale : 0;
+          var rPx = (model.emotion === 'thinking') ? thinkScanX : model.pupilX;
+          var rPy = (model.emotion === 'thinking') ? thinkPy : model.pupilY;
           var rHalfL = (model.curL.h * 1.18 * scale) / 2;
           var rHalfR = (model.curR.h * 1.18 * scale) / 2;
           var rCyL = clampEyeY(cy + model.curL.dy * scale, rHalfL, rHalfL);
           var rCyR = clampEyeY(cy + model.curR.dy * scale, rHalfR, rHalfR);
-          drawRoboOledEye(cx - halfGapR + rScanX + model.curL.dx * scale, rCyL, model.curL, true, scale, blinkAmt, model.emotion);
-          drawRoboOledEye(cx + halfGapR + rScanX + model.curR.dx * scale, rCyR, model.curR, false, scale, blinkAmt, model.emotion);
+          drawRoboOledEye(cx - halfGapR + rScanX + model.curL.dx * scale, rCyL, model.curL, true, scale, blinkAmt, rPx, rPy, model.emotion);
+          drawRoboOledEye(cx + halfGapR + rScanX + model.curR.dx * scale, rCyR, model.curR, false, scale, blinkAmt, rPx, rPy, model.emotion);
         } else {
           var halfGap = 25 * scale;
           var fPx = (model.emotion === 'thinking') ? thinkScanX : model.pupilX;

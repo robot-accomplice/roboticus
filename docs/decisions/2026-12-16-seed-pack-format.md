@@ -9,7 +9,7 @@
 
 A human domain expert or operator must be able to author, diff, validate, lend, and withdraw a
 reusable knowledge pack (typed facts, lessons, procedures, and verification questions) without
-writing code. Which on-disk pack format should Kopos adopt?
+writing code. Which on-disk pack format should Roboticus adopt?
 
 ## Candidates
 
@@ -53,7 +53,7 @@ Scores are 0 to 5. Weighted total = sum of (score x weight) / 5.
 ## Rationale
 
 1. Every seed pack carries four distinct typed sections (`facts`, `lessons`, `procedures`, `questions`) plus provenance metadata (`id`, `version`, `author`, `trust`). Structured YAML maps directly to those types with zero custom prose parsing while remaining natural to read and comment for non-programmers.
-2. `gopkg.in/yaml.v3` is already a direct dependency in `go.mod`, so `kopos seed check` produces clear, actionable validation messages with zero new dependencies.
+2. `gopkg.in/yaml.v3` is already a direct dependency in `go.mod`, so `roboticus seed check` produces clear, actionable validation messages with zero new dependencies.
 3. C5 (guided interview) is not rejected as a future authoring aid: once the C2 schema is stable, an interview wizard can emit C2 `.yaml` packs directly.
 
 ## Rejected candidates
@@ -65,6 +65,6 @@ Scores are 0 to 5. Weighted total = sum of (score x weight) / 5.
 
 ## Consequences
 
-- `kopos seed check <file>` validates the YAML schema and prints what each entry becomes.
-- `kopos seed lend <file>` previews additions, pack-version updates, and locally superseded skips before writing anything.
-- `kopos seed withdraw <pack-id>` retires pack-owned rows without touching locally learned or locally superseded memory, keeping the loan audit record in `seed_pack_loans`.
+- `roboticus seed check <file>` validates the YAML schema and prints what each entry becomes.
+- `roboticus seed lend <file>` previews additions, pack-version updates, and locally superseded skips before writing anything.
+- `roboticus seed withdraw <pack-id>` retires pack-owned rows without touching locally learned or locally superseded memory, keeping the loan audit record in `seed_pack_loans`.

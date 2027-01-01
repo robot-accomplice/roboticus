@@ -1,6 +1,6 @@
 # Memory Architecture Specification
 
-> Authoritative reference for the Kopos memory system.
+> Authoritative reference for the Roboticus memory system.
 > Updated for **v1.0.7** (explicit fusion stage, parity-led retrieval closures, typed verification evidence).
 > Derived from exhaustive analysis of the Rust reference implementation (v0.11.4)
 > and extended with the 13-layer agentic AI reference architecture.
@@ -722,15 +722,15 @@ back to the originating tool call.
 ### 6.3 CLI Commands
 
 ```bash
-kopos memory working --session <id>
-kopos memory episodic --limit 50
-kopos memory semantic --session <category>
-kopos memory search --query "example"
-kopos memory consolidate
-kopos memory reindex
-kopos memory review [--all]
-kopos memory review approve <id>
-kopos memory review reject <id> --reason "<text>"
+roboticus memory working --session <id>
+roboticus memory episodic --limit 50
+roboticus memory semantic --session <category>
+roboticus memory search --query "example"
+roboticus memory consolidate
+roboticus memory reindex
+roboticus memory review [--all]
+roboticus memory review approve <id>
+roboticus memory review reject <id> --reason "<text>"
 ```
 
 ### 6.4 Candidates Held for Review (KOP-311)
@@ -752,7 +752,7 @@ that table.
    - a finding distilled from a tagged scratchpad entry (`distillation`).
 4. Workflow promotion keeps the step names and leaves out the error line of an outside tool.
 
-`kopos memory review approve` writes the candidate to the store it was held from. `reject` keeps
+`roboticus memory review approve` writes the candidate to the store it was held from. `reject` keeps
 it out. Both record who decided and when. The queue keeps the authority-audit retention window.
 
 ---
