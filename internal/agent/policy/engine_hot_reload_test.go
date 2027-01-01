@@ -9,7 +9,8 @@ import (
 
 func TestEngine_SetAllowedPaths_LiveUpdateAndRollback(t *testing.T) {
 	ws := filepath.Join(t.TempDir(), "ws")
-	extra := filepath.Join(t.TempDir(), "extra")
+	// Use a path outside /tmp so Linux's default temp-directory allowlist does not admit it before hot-reload.
+	extra := filepath.Join(filepath.VolumeName(ws)+string(filepath.Separator), "roboticus-policy-extra")
 	target := filepath.Join(extra, "note.md")
 
 	eng := NewEngine(Config{
