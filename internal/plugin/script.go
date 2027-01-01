@@ -190,8 +190,18 @@ func (sp *ScriptPlugin) discoverScripts() {
 }
 
 func findScript(dir, toolName string) string {
+	if toolName == "" || toolName == "." || toolName == ".." || strings.Contains(toolName, "..") || strings.ContainsAny(toolName, `/\`) {
+		return ""
+	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
 	for _, ext := range scriptExtensions {
-		path := filepath.Join(dir, toolName+ext)
+		path, err := filepath.Abs(filepath.Join(absDir, toolName+ext))
+		if err != nil || !strings.HasPrefix(path, absDir+string(filepath.Separator)) {
+			continue
+		}
 		if info, err := os.Stat(path); err == nil && !info.IsDir() {
 			return path
 		}

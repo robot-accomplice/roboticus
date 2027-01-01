@@ -32,14 +32,39 @@ type ThemeTextureEntry struct {
 	Tile  bool   `json:"tile,omitempty"`
 }
 
+func validateThemeSegment(segment, label string) error {
+	if segment == "" || segment == "." || segment == ".." || strings.Contains(segment, "..") || strings.ContainsAny(segment, `/\`) {
+		return fmt.Errorf("invalid %s: %q", label, segment)
+	}
+	return nil
+}
+
 // WriteThemeManifest writes arbitrary JSON to a theme's manifest.json, creating
 // the theme directory and textures subdirectory if needed.
 func WriteThemeManifest(themeID string, manifestJSON []byte) error {
-	dir := ThemeAssetDir(themeID)
-	if err := os.MkdirAll(filepath.Join(dir, "textures"), 0o755); err != nil {
+	if err := validateThemeSegment(themeID, "theme id"); err != nil {
+		return err
+	}
+	absBase, err := filepath.Abs(ThemeDir())
+	if err != nil {
+		return fmt.Errorf("resolve theme dir: %w", err)
+	}
+	dir, err := filepath.Abs(ThemeAssetDir(themeID))
+	if err != nil || !strings.HasPrefix(dir, absBase+string(filepath.Separator)) {
+		return fmt.Errorf("invalid theme id: %q", themeID)
+	}
+	texturesDir, err := filepath.Abs(filepath.Join(dir, "textures"))
+	if err != nil || !strings.HasPrefix(texturesDir, absBase+string(filepath.Separator)) {
+		return fmt.Errorf("invalid theme textures dir")
+	}
+	if err := os.MkdirAll(texturesDir, 0o755); err != nil {
 		return fmt.Errorf("create theme dir: %w", err)
 	}
-	return os.WriteFile(filepath.Join(dir, "manifest.json"), manifestJSON, 0o644)
+	manifestPath, err := filepath.Abs(filepath.Join(dir, "manifest.json"))
+	if err != nil || !strings.HasPrefix(manifestPath, absBase+string(filepath.Separator)) {
+		return fmt.Errorf("invalid theme manifest path")
+	}
+	return os.WriteFile(manifestPath, manifestJSON, 0o644)
 }
 
 // URLFetcher fetches a URL and writes its body to localPath. Implementations
@@ -52,7 +77,17 @@ type URLFetcher func(url, localPath string) error
 // local filename as Value. URL-based textures are fetched via fetchURL, which
 // the caller supplies so core stays free of net/http.
 func DownloadThemeTextures(themeID string, textures map[string]ThemeTextureEntry, fetchURL URLFetcher) (map[string]ThemeTextureEntry, error) {
-	dir := filepath.Join(ThemeAssetDir(themeID), "textures")
+	if err := validateThemeSegment(themeID, "theme id"); err != nil {
+		return textures, err
+	}
+	absBase, err := filepath.Abs(ThemeDir())
+	if err != nil {
+		return textures, fmt.Errorf("resolve theme dir: %w", err)
+	}
+	dir, err := filepath.Abs(filepath.Join(ThemeAssetDir(themeID), "textures"))
+	if err != nil || !strings.HasPrefix(dir, absBase+string(filepath.Separator)) {
+		return textures, fmt.Errorf("invalid theme id: %q", themeID)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return textures, err
 	}
@@ -63,8 +98,14 @@ func DownloadThemeTextures(themeID string, textures map[string]ThemeTextureEntry
 			result[name] = tex
 			continue
 		}
+		if err := validateThemeSegment(name, "texture name"); err != nil {
+			return textures, err
+		}
 		filename := textureFilename(name, tex.Value)
-		localPath := filepath.Join(dir, filename)
+		localPath, err := filepath.Abs(filepath.Join(dir, filename))
+		if err != nil || !strings.HasPrefix(localPath, dir+string(filepath.Separator)) {
+			return textures, fmt.Errorf("invalid texture path for %q", name)
+		}
 
 		switch tex.Kind {
 		case "url":
@@ -109,11 +150,19 @@ func bundledThemeAssetPath(rel string) (string, error) {
 }
 
 func copyBundledThemeAsset(rel, localPath string) error {
+	absBase, err := filepath.Abs(ThemeDir())
+	if err != nil {
+		return fmt.Errorf("resolve theme dir: %w", err)
+	}
+	absLocal, err := filepath.Abs(localPath)
+	if err != nil || !strings.HasPrefix(absLocal, absBase+string(filepath.Separator)) {
+		return fmt.Errorf("invalid texture output path")
+	}
 	data, err := ReadBundledThemeAsset(rel)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(localPath, data, 0o644)
+	return os.WriteFile(absLocal, data, 0o644)
 }
 
 // ReadBundledThemeAsset returns the bytes for a bundled theme asset.

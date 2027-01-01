@@ -5,8 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -36,11 +36,32 @@ type scheduleFile struct {
 // runs must not inherit operator authority. Reinstall is idempotent through
 // CreateJobRecord's equivalent-job lookup.
 func installSchedules(ctx context.Context, store *db.Store, dir string, decls []configstate.AppSettingDecl, configuredAgentID string) (int, error) {
-	entries, err := os.ReadDir(dir)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return 0, nil
 		}
+		return 0, fmt.Errorf("read schedules dir: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	return installSchedulesFromRoot(ctx, store, root, decls, configuredAgentID)
+}
+
+func installSchedulesFromSubdir(ctx context.Context, store *db.Store, srcRoot *os.Root, subdir string, decls []configstate.AppSettingDecl, configuredAgentID string) (int, error) {
+	root, err := srcRoot.OpenRoot(subdir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("read schedules dir: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	return installSchedulesFromRoot(ctx, store, root, decls, configuredAgentID)
+}
+
+func installSchedulesFromRoot(ctx context.Context, store *db.Store, root *os.Root, decls []configstate.AppSettingDecl, configuredAgentID string) (int, error) {
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
 		return 0, fmt.Errorf("read schedules dir: %w", err)
 	}
 	count := 0
@@ -48,7 +69,11 @@ func installSchedules(ctx context.Context, store *db.Store, dir string, decls []
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".toml") {
 			continue
 		}
-		job, err := loadSchedule(filepath.Join(dir, e.Name()), decls, configuredAgentID)
+		data, err := root.ReadFile(e.Name())
+		if err != nil {
+			return count, fmt.Errorf("schedule %s: %w", e.Name(), err)
+		}
+		job, err := parseSchedule(data, decls, configuredAgentID)
 		if err != nil {
 			return count, fmt.Errorf("schedule %s: %w", e.Name(), err)
 		}
@@ -60,11 +85,7 @@ func installSchedules(ctx context.Context, store *db.Store, dir string, decls []
 	return count, nil
 }
 
-func loadSchedule(path string, decls []configstate.AppSettingDecl, configuredAgentID string) (cronstate.JobCreate, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return cronstate.JobCreate{}, err
-	}
+func parseSchedule(data []byte, decls []configstate.AppSettingDecl, configuredAgentID string) (cronstate.JobCreate, error) {
 	var sf scheduleFile
 	// Strict decode: an unknown key (for example delivery_recipient) fails loud instead of
 	// being dropped, so an app author learns the field is not supported.

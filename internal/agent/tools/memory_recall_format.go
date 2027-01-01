@@ -107,8 +107,18 @@ func normalizeQueries(queries []string, single string, maxLen int) []string {
 	if maxLen <= 0 {
 		maxLen = core.DefaultMemoryRecallBatchMax
 	}
-	seen := make(map[string]bool, len(queries)+1)
-	out := make([]string, 0, len(queries)+1)
+	const maxInitCap = 1024
+	initCap := len(queries)
+	if initCap > maxLen {
+		initCap = maxLen
+	}
+	if initCap < 0 {
+		initCap = 0
+	} else if initCap > maxInitCap {
+		initCap = maxInitCap
+	}
+	seen := make(map[string]bool, initCap+1)
+	out := make([]string, 0, initCap+1)
 	add := func(q string) {
 		q = strings.TrimSpace(q)
 		key := strings.ToLower(q)

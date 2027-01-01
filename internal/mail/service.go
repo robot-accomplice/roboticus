@@ -2,16 +2,11 @@ package mail
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
-	"errors"
 	"fmt"
 	"io"
 	"roboticus/internal/textutil"
-	"net"
 	netmail "net/mail"
 	"net/smtp"
-	"net/textproto"
 	"strings"
 	"sync"
 	"time"
@@ -99,7 +94,7 @@ func (s *Service) SendWithResult(ctx context.Context, msg OutboundMessage) (Send
 	}
 
 	headers, thread := s.composeHeaders(ctx, msg.To, msg.Cc, subject)
-	stage, err := s.smtpSend(ctx, append([]string{msg.To}, msg.Cc...), headers+msg.Body)
+	stage, err := s.smtpSend(ctx, append([]string{msg.To}, msg.Cc...), headers, msg.Body)
 	switch stage {
 	case smtpNotAccepted:
 		// Every failure before the first body byte proves the server did not accept the
@@ -144,27 +139,44 @@ func checkHeaderValues(to string, cc []string, subject string) error {
 	return nil
 }
 
+// sanitizeHeaderValue strips CR and LF characters from a single header value so
+// untrusted input cannot inject additional RFC 5322 headers.
+func sanitizeHeaderValue(v string) string {
+	return strings.NewReplacer("\r", "", "\n", "").Replace(v)
+}
+
 // composeHeaders builds the header block, blank line included, for a new message to one
 // recipient and its optional CC list. It gives the message a new Message-ID and threads it to the latest message with that
 // correspondent. It only reads the thread store: the caller records the returned record once the
 // message really went out.
 func (s *Service) composeHeaders(ctx context.Context, to string, cc []string, subject string) (string, MessageRecord) {
-	messageID := fmt.Sprintf("<%s@%s>", uuid.New().String(), s.smtpDomain())
+	messageID := fmt.Sprintf("<%s@%s>", uuid.New().String(), sanitizeHeaderValue(s.smtpDomain()))
+	safeFrom := sanitizeHeaderValue(s.cfg.FromAddress)
+	safeTo := sanitizeHeaderValue(to)
+	safeSubject := sanitizeHeaderValue(subject)
+	safeCC := make([]string, 0, len(cc))
+	for _, addr := range cc {
+		safeCC = append(safeCC, sanitizeHeaderValue(addr))
+	}
 
 	var headers strings.Builder
-	fmt.Fprintf(&headers, "From: %s\r\n", s.cfg.FromAddress)
-	fmt.Fprintf(&headers, "To: %s\r\n", to)
-	if len(cc) > 0 {
-		fmt.Fprintf(&headers, "Cc: %s\r\n", strings.Join(cc, ", "))
+	fmt.Fprintf(&headers, "From: %s\r\n", safeFrom)
+	fmt.Fprintf(&headers, "To: %s\r\n", safeTo)
+	if len(safeCC) > 0 {
+		fmt.Fprintf(&headers, "Cc: %s\r\n", strings.Join(safeCC, ", "))
 	}
 	fmt.Fprintf(&headers, "Message-ID: %s\r\n", messageID)
 	fmt.Fprintf(&headers, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
-	fmt.Fprintf(&headers, "Subject: %s\r\n", subject)
+	fmt.Fprintf(&headers, "Subject: %s\r\n", safeSubject)
 
-	thread := s.outboundRecord(ctx, messageID, to, subject)
+	thread := s.outboundRecord(ctx, messageID, safeTo, safeSubject)
 	if thread.InReplyTo != "" {
-		fmt.Fprintf(&headers, "In-Reply-To: %s\r\n", thread.InReplyTo)
-		headers.WriteString(referencesField(thread.References))
+		fmt.Fprintf(&headers, "In-Reply-To: %s\r\n", sanitizeHeaderValue(thread.InReplyTo))
+		safeRefs := make([]string, 0, len(thread.References))
+		for _, ref := range thread.References {
+			safeRefs = append(safeRefs, sanitizeHeaderValue(ref))
+		}
+		headers.WriteString(referencesField(safeRefs))
 	}
 
 	headers.WriteString("MIME-Version: 1.0\r\n")
@@ -293,7 +305,15 @@ func (s *Service) smtpDialAndAuth(ctx context.Context) (*smtp.Client, mailTransp
 // connection (after the STARTTLS upgrade or on an implicit-TLS dial).
 //
 // The returned stage classifies the failure by how far the conversation got; see smtpStage.
-func (s *Service) smtpSend(ctx context.Context, recipients []string, payload string) (smtpStage, error) {
+func (s *Service) smtpSend(ctx context.Context, recipients []string, headers, body string) (smtpStage, error) {
+	if strings.ContainsAny(s.cfg.FromAddress, "\r\n") {
+		return smtpNotAccepted, fmt.Errorf("%w: From %q", ErrUnsafeHeader, s.cfg.FromAddress)
+	}
+	for _, rcpt := range recipients {
+		if strings.ContainsAny(rcpt, "\r\n") {
+			return smtpNotAccepted, fmt.Errorf("%w: Rcpt %q", ErrUnsafeHeader, rcpt)
+		}
+	}
 	client, _, err := s.smtpDialAndAuth(ctx)
 	if err != nil {
 		return smtpNotAccepted, err
@@ -313,7 +333,10 @@ func (s *Service) smtpSend(ctx context.Context, recipients []string, payload str
 	}
 	// From here the server may have the message. w.Close is where it returns the final 250, so a
 	// failure there is as ambiguous as one mid-write.
-	if _, err := w.Write([]byte(payload)); err != nil {
+	if _, err := io.WriteString(w, headers); err != nil {
+		return smtpUnknown, fmt.Errorf("write headers: %w", err)
+	}
+	if _, err := io.WriteString(w, strings.ReplaceAll(body, "\x00", "")); err != nil {
 		return smtpUnknown, fmt.Errorf("write body: %w", err)
 	}
 	if err := w.Close(); err != nil {
@@ -444,46 +467,3 @@ func normalizedEmailAddress(value string) string {
 	}
 	return strings.ToLower(trimmed)
 }
-
-// settingsFailure marks a send failure that comes from the mail settings, not from the server or
-// the network. The same settings fail the same way on every retry.
-type settingsFailure struct{ err error }
-
-func (e settingsFailure) Error() string { return e.err.Error() }
-func (e settingsFailure) Unwrap() error { return e.err }
-
-// clientAuthRefusal marks an auth error that net/smtp raised itself, without a server reply and
-// without a network failure: for example "unencrypted connection", where the client will not send
-// the password on a connection it does not know is TLS. Nothing on the server changes that.
-func clientAuthRefusal(err error) error {
-	var reply *textproto.Error
-	var netErr net.Error
-	if errors.As(err, &reply) || errors.As(err, &netErr) || errors.Is(err, io.EOF) {
-		return err
-	}
-	return settingsFailure{err}
-}
-
-// permanentSendFailure reports whether a failure before DATA will fail again on a retry: an SMTP
-// 5xx reply, a certificate or TLS-mode error, or a settings failure. A 4xx reply (greylisting,
-// a busy server) and a network failure are transient, and a retry can succeed.
-func permanentSendFailure(err error) bool {
-	var settings settingsFailure
-	if errors.As(err, &settings) {
-		return true
-	}
-	var reply *textproto.Error
-	if errors.As(err, &reply) {
-		return reply.Code >= smtpPermanentReplyMin
-	}
-	var certVerify *tls.CertificateVerificationError
-	var unknownCA x509.UnknownAuthorityError
-	var hostname x509.HostnameError
-	var invalid x509.CertificateInvalidError
-	var tlsMode tls.RecordHeaderError
-	return errors.As(err, &certVerify) || errors.As(err, &unknownCA) || errors.As(err, &hostname) ||
-		errors.As(err, &invalid) || errors.As(err, &tlsMode)
-}
-
-// smtpPermanentReplyMin is the first SMTP reply code of the permanent-failure class (RFC 5321 4.2.1).
-const smtpPermanentReplyMin = 500

@@ -13,6 +13,7 @@ package procinspect
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 
@@ -25,7 +26,7 @@ import (
 // could not be read — the process exited between calls, or it belongs to another user — and is
 // never to be read as "the command line is empty".
 func CommandLine(pid int) (string, bool) {
-	if pid <= 0 {
+	if pid <= 0 || pid > math.MaxInt32 {
 		return "", false
 	}
 	p, err := process.NewProcess(int32(pid))

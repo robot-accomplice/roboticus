@@ -3,6 +3,7 @@ package appstate
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -54,21 +55,36 @@ type RecordSchema struct {
 // installSchemas validates every schema/<kind>.toml in the package and copies the
 // validated files into the profile's own schema dir. A bad schema fails the install:
 // the operator finds out while installing, not when the agent first writes a record.
-func installSchemas(schemaSrc, schemaDst string) (int, error) {
-	entries, err := os.ReadDir(schemaSrc)
+func installSchemas(srcRoot *os.Root, schemaDst string) (int, error) {
+	schemaRoot, err := srcRoot.OpenRoot(SchemaDirName)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return 0, nil
 		}
 		return 0, fmt.Errorf("read schema dir: %w", err)
 	}
+	defer func() { _ = schemaRoot.Close() }()
+	entries, err := fs.ReadDir(schemaRoot.FS(), ".")
+	if err != nil {
+		return 0, fmt.Errorf("read schema dir: %w", err)
+	}
 	seen := make(map[string]bool)
 	count := 0
+	var dstRoot *os.Root
+	defer func() {
+		if dstRoot != nil {
+			_ = dstRoot.Close()
+		}
+	}()
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".toml") {
 			continue
 		}
-		schema, err := LoadRecordSchema(filepath.Join(schemaSrc, e.Name()))
+		data, err := schemaRoot.ReadFile(e.Name())
+		if err != nil {
+			return count, fmt.Errorf("schema %s: read: %w", e.Name(), err)
+		}
+		schema, err := parseRecordSchema(data)
 		if err != nil {
 			return count, fmt.Errorf("schema %s: %w", e.Name(), err)
 		}
@@ -76,11 +92,17 @@ func installSchemas(schemaSrc, schemaDst string) (int, error) {
 			return count, fmt.Errorf("schema %s: kind %q is declared twice", e.Name(), schema.Kind)
 		}
 		seen[schema.Kind] = true
-		if err := os.MkdirAll(schemaDst, 0o755); err != nil {
-			return count, fmt.Errorf("create schema dir: %w", err)
+		if dstRoot == nil {
+			if err := os.MkdirAll(schemaDst, 0o755); err != nil {
+				return count, fmt.Errorf("create schema dir: %w", err)
+			}
+			dstRoot, err = os.OpenRoot(schemaDst)
+			if err != nil {
+				return count, fmt.Errorf("open schema dir: %w", err)
+			}
 		}
-		if err := copyIfExists(filepath.Join(schemaSrc, e.Name()), filepath.Join(schemaDst, e.Name())); err != nil {
-			return count, fmt.Errorf("schema %s: %w", e.Name(), err)
+		if err := dstRoot.WriteFile(e.Name(), data, 0o644); err != nil {
+			return count, fmt.Errorf("schema %s: write: %w", e.Name(), err)
 		}
 		count++
 	}
@@ -91,11 +113,15 @@ func installSchemas(schemaSrc, schemaDst string) (int, error) {
 // caller that reads an installed profile back (a check, the CLI) parses it the same
 // way the installer did, rather than carrying a second copy of the rules.
 func LoadRecordSchema(path string) (RecordSchema, error) {
-	var schema RecordSchema
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
-		return schema, fmt.Errorf("read: %w", err)
+		return RecordSchema{}, fmt.Errorf("read: %w", err)
 	}
+	return parseRecordSchema(data)
+}
+
+func parseRecordSchema(data []byte) (RecordSchema, error) {
+	var schema RecordSchema
 	dec := toml.NewDecoder(strings.NewReader(string(data)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&schema); err != nil {

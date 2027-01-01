@@ -87,7 +87,7 @@ func OutputTable(headers []string, rows [][]string) {
 	for _, header := range headers {
 		columns = append(columns, core.CLITableColumn{Header: header})
 	}
-	fmt.Println(CLITheme().CLITable("", columns, rows))
+	_, _ = os.Stdout.WriteString(CLITheme().CLITable("", columns, rows) + "\n")
 }
 
 // OutputMessage prints a simple message, respecting --quiet.

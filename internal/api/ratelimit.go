@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -202,10 +204,26 @@ func (rl *rateLimiter) reject(w http.ResponseWriter, r *http.Request, ip, scope 
 	http.Error(w, body, http.StatusTooManyRequests)
 }
 
-// hashAPIKey produces a hex-encoded SHA-256 hash of the API key for use as a bucket key.
+var (
+	rateLimitHMACKeyOnce sync.Once
+	rateLimitHMACKey     [32]byte
+)
+
+func getRateLimitHMACKey() []byte {
+	rateLimitHMACKeyOnce.Do(func() {
+		if _, err := rand.Read(rateLimitHMACKey[:]); err != nil {
+			panic(fmt.Sprintf("ratelimit: failed to generate HMAC key: %v", err))
+		}
+	})
+	return rateLimitHMACKey[:]
+}
+
+// hashAPIKey produces a hex-encoded HMAC-SHA256 digest of the API key using a
+// per-process random key for use as an in-memory rate-limit bucket key.
 func hashAPIKey(key string) string {
-	h := sha256.Sum256([]byte(key))
-	return hex.EncodeToString(h[:])
+	mac := hmac.New(sha256.New, getRateLimitHMACKey())
+	_, _ = mac.Write([]byte(key))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // TrustedProxyCIDRs validates and stores trusted proxy CIDR ranges.

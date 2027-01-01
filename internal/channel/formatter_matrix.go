@@ -1,6 +1,8 @@
 package channel
 
 import (
+	"encoding/json"
+	"html"
 	"regexp"
 	"strings"
 )
@@ -32,9 +34,13 @@ func (f *MatrixFormatter) Format(content string) string {
 			if inCode {
 				b.WriteString("</code></pre>\n")
 			} else {
-				lang := strings.TrimPrefix(line, "```")
+				lang := strings.TrimSpace(strings.TrimPrefix(line, "```"))
 				if lang != "" {
-					b.WriteString("<pre><code class=\"language-" + lang + "\">")
+					if classAttr, err := json.Marshal("language-" + html.EscapeString(lang)); err == nil {
+						b.WriteString("<pre><code class=" + string(classAttr) + ">")
+					} else {
+						b.WriteString("<pre><code>")
+					}
 				} else {
 					b.WriteString("<pre><code>")
 				}

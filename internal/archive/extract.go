@@ -37,19 +37,28 @@ type Extractor struct {
 // for any entry that escapes destRoot (absolute, "..", or prefix-escape). Every
 // extract loop shares this one rule.
 func SafeArchiveTarget(destRoot, name string) (target string, skip bool, err error) {
+	if strings.Contains(name, "..") {
+		return "", false, fmt.Errorf("unsafe archive path %q", name)
+	}
 	cleanName := filepath.Clean(name)
 	if cleanName == "." {
 		return "", true, nil
 	}
-	if filepath.IsAbs(cleanName) || strings.HasPrefix(cleanName, ".."+string(os.PathSeparator)) || cleanName == ".." {
+	if filepath.IsAbs(cleanName) || strings.HasPrefix(cleanName, ".."+string(filepath.Separator)) || cleanName == ".." {
 		return "", false, fmt.Errorf("unsafe archive path %q", name)
 	}
-	root := filepath.Clean(destRoot)
-	target = filepath.Clean(filepath.Join(root, cleanName))
-	if target != root && !strings.HasPrefix(target, root+string(os.PathSeparator)) {
+	absRoot, err := filepath.Abs(destRoot)
+	if err != nil {
+		return "", false, err
+	}
+	absTarget, err := filepath.Abs(filepath.Join(absRoot, cleanName))
+	if err != nil {
+		return "", false, err
+	}
+	if !strings.HasPrefix(absTarget, absRoot+string(filepath.Separator)) {
 		return "", false, fmt.Errorf("unsafe archive path %q", name)
 	}
-	return target, false, nil
+	return absTarget, false, nil
 }
 
 // TarGz extracts a gzip-compressed tar archive into destRoot.
@@ -144,29 +153,43 @@ func (e Extractor) Zip(archivePath, destRoot string) error {
 // it planted earlier. Re-extraction is idempotent — any existing entry at target
 // is removed first.
 func (e Extractor) writeSymlink(destRoot, target, linkname string) error {
-	// Reject rooted targets under either OS convention. filepath.IsAbs misses a
-	// leading-"/" path on Windows (it is drive-relative there, not absolute) and a
-	// "\"-rooted path on Unix, so check both separators explicitly. Legitimate
-	// runtime-archive links are always relative dylib-chain names (e.g.
-	// libggml-cpu.0.15.1.dylib), so a rooted target is never valid.
-	if filepath.IsAbs(linkname) || strings.HasPrefix(linkname, "/") || strings.HasPrefix(linkname, `\`) {
+	// Reject rooted or parent-traversing targets under either OS convention.
+	// filepath.IsAbs misses a leading-"/" path on Windows (it is drive-relative
+	// there, not absolute) and a "\"-rooted path on Unix, so check both separators
+	// explicitly. Legitimate runtime-archive links are always relative dylib-chain
+	// names (e.g. libggml-cpu.0.15.1.dylib), so a rooted or ".."-containing target
+	// is never valid.
+	if filepath.IsAbs(linkname) || strings.HasPrefix(linkname, "/") || strings.HasPrefix(linkname, `\`) || strings.Contains(linkname, "..") {
 		return fmt.Errorf("unsafe %s symlink target %q", e.Kind, linkname)
 	}
-	root := filepath.Clean(destRoot)
-	resolved := filepath.Clean(filepath.Join(filepath.Dir(target), linkname))
-	if resolved != root && !strings.HasPrefix(resolved, root+string(os.PathSeparator)) {
+	absRoot, err := filepath.Abs(destRoot)
+	if err != nil {
+		return err
+	}
+	absTarget, err := filepath.Abs(target)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(absTarget, absRoot+string(filepath.Separator)) {
+		return fmt.Errorf("unsafe %s symlink path %q", e.Kind, target)
+	}
+	absResolved, err := filepath.Abs(filepath.Join(filepath.Dir(absTarget), linkname))
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(absResolved, absRoot+string(filepath.Separator)) {
 		return fmt.Errorf("unsafe %s symlink target %q", e.Kind, linkname)
 	}
-	if err := e.ensureContainedParent(destRoot, target); err != nil {
+	if err := e.ensureContainedParent(absRoot, absTarget); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(absTarget), 0o755); err != nil {
 		return err
 	}
-	if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(absTarget); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	return os.Symlink(linkname, target)
+	return os.Symlink(linkname, absTarget)
 }
 
 // ensureContainedParent verifies that no existing path component between destRoot
@@ -178,8 +201,15 @@ func (e Extractor) writeSymlink(destRoot, target, linkname string) error {
 // rejected; components that do not yet exist are fine — MkdirAll creates them as
 // real directories.
 func (e Extractor) ensureContainedParent(destRoot, target string) error {
-	root := filepath.Clean(destRoot)
-	dir := filepath.Dir(filepath.Clean(target))
+	root, err := filepath.Abs(destRoot)
+	if err != nil {
+		return err
+	}
+	absTarget, err := filepath.Abs(target)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(absTarget)
 	rel, err := filepath.Rel(root, dir)
 	if err != nil {
 		return err
@@ -188,7 +218,7 @@ func (e Extractor) ensureContainedParent(destRoot, target string) error {
 		return nil
 	}
 	cur := root
-	for _, part := range strings.Split(rel, string(os.PathSeparator)) {
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
 		cur = filepath.Join(cur, part)
 		fi, err := os.Lstat(cur)
 		if err != nil {
