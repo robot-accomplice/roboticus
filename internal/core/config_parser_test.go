@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"roboticus/internal/events"
@@ -94,7 +95,8 @@ func TestConfigParser_ParseFile_NotFound(t *testing.T) {
 	assert.ErrorIs(t, result.Err, ErrNotFound)
 	require.NotNil(t, result.Config, "default config must be returned for missing file")
 	// Default config paths should be normalized (tilde-expanded -> real home).
-	assert.NotContains(t, result.Config.Agent.Workspace, "~")
+	// Check prefix rather than Contains because Windows 8.3 short paths (e.g. RUNNER~1) contain '~'.
+	assert.False(t, strings.HasPrefix(result.Config.Agent.Workspace, "~"), "workspace %q should have leading tilde expanded", result.Config.Agent.Workspace)
 }
 
 // TestConfigParser_ParseFile_Success asserts a valid file is parsed, validated,

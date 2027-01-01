@@ -89,7 +89,7 @@ path = "` + filepath.ToSlash(filepath.Join(evalDir, "roboticus.db")) + `"
 		"database.path":   reloaded.Database.Path,
 	}
 	for field, got := range checks {
-		if !strings.HasPrefix(got, evalDir) {
+		if !strings.HasPrefix(filepath.Clean(filepath.FromSlash(got)), filepath.Clean(evalDir)) {
 			t.Errorf("%s = %q, want path under instance dir %q (must not leak to %q)", field, got, evalDir, defaultHomeDataDir)
 		}
 	}

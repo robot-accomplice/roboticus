@@ -19,8 +19,8 @@ func TestEngine_SetAllowedPaths_LiveUpdateAndRollback(t *testing.T) {
 		RateLimitPerMinute: 60,
 	})
 	req := &ToolCallRequest{
-		ToolName:  "read_file",
-		Arguments: `{"path":"` + filepath.ToSlash(target) + `"}`,
+		ToolName:  "write_file",
+		Arguments: `{"path":"` + filepath.ToSlash(target) + `","content":"hello"}`,
 		Authority: core.AuthorityOperator,
 	}
 

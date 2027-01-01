@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -23,6 +24,9 @@ func TestSmoke_RealDaemonBinaryStartsAndServesHealth(t *testing.T) {
 
 	tmp := t.TempDir()
 	binPath := filepath.Join(tmp, "roboticus")
+	if runtime.GOOS == "windows" {
+		binPath += ".exe"
+	}
 	build := exec.Command("go", "build", "-o", binPath, ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build roboticus binary: %v\n%s", err, string(out))
