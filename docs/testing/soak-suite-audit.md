@@ -1,8 +1,21 @@
 # Soak Suite Audit
 
-> The v1.7.0 refresh is the current release gate. Earlier audits (`v1.6.0`, `v1.5.1`, `v1.4.1`,
-> `v1.4.0`, `v1.3.7`, `v1.3.6`, `v1.2.0`, `1.0.8`) below are retained as history (suite shape, RCA
-> chain, gap-matrix taxonomy) and are no longer the active gate.
+> The v2.0.0 refresh is the current release gate. Earlier audits (`v1.7.0`, `v1.6.0`, `v1.5.1`,
+> `v1.4.1`, `v1.4.0`, `v1.3.7`, `v1.3.6`, `v1.2.0`, `1.0.8`) below are retained as history and are
+> no longer the active gate.
+
+## v2.0.0 Refresh
+
+- Status: release gate **closed** for `v2.0.0` at `e6f7d03c`.
+- Scope: `v2.0.0` is a structural `Kopos` -> `Roboticus` rebrand across Go module, CLI, config
+  paths, env vars, installers, self-updater, UI, docs, and Architext, plus CRT robotic eye pupils
+  and listen/vision/sandbox fixes. No model-routing or pipeline-scoring contracts changed relative
+  to the closed `v1.7.0` 11-stage behavioral soak baseline.
+- Verified at `e6f7d03c`: `archfitness` (including flipped `KOPOS_*`/`kopos.toml` rename ratchet),
+  `scripts` (install/update repo parity + release workflow contracts + test-sleeps), root smoke and
+  slop gates (`go test .`), `cmd/...`, `internal/core`, `internal/keystore`, `internal/security`,
+  `internal/daemon`, `internal/voice`, `internal/api`, `internal/productknowledge`, `architext
+  validate .`, and live host + browser verification on macOS and Windows.
 
 ## v1.7.0 Refresh
 
