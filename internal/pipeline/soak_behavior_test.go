@@ -258,7 +258,7 @@ func TestBehaviorSoak_LiveScenarios(t *testing.T) {
 			prompt:       "give me the file distribution in the folder ~",
 			mockResponse: "File distribution for /Users/operator: 42 directories found. Breakdown: Documents (15 files), Downloads (23 files), code (150+ files across multiple projects).",
 			toolResults: []guards.ToolResultEntry{
-				{ToolName: "list_directory", Output: "Documents\nDownloads\ncode\n.kopos"},
+				{ToolName: "list_directory", Output: "Documents\nDownloads\ncode\n.roboticus"},
 			},
 			checks: []behaviorCheck{
 				behaviorCheckNotEmpty, behaviorCheckNoExecBlock, behaviorCheckNoForeignIdentity,

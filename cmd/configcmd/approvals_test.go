@@ -11,8 +11,8 @@ import (
 	"roboticus/internal/core"
 )
 
-// KOP-391: an operator could set the approval gates only by hand-editing kopos.toml, and nothing
-// said that gates do nothing while approvals.enabled is false. `kopos config approvals` shows and
+// KOP-391: an operator could set the approval gates only by hand-editing roboticus.toml, and nothing
+// said that gates do nothing while approvals.enabled is false. `roboticus config approvals` shows and
 // sets the policy, and the setup wizard asks for the two gates a new operator most needs.
 
 func TestApplyApprovalsFlags(t *testing.T) {
@@ -80,7 +80,7 @@ func TestPromptApprovals(t *testing.T) {
 	}
 	// The section must load as part of a real config and turn approvals on, because a gate with
 	// approvals off only warns.
-	cfgText := buildConfigTOML("Kopos", "bundled", "") + got
+	cfgText := buildConfigTOML("Roboticus", "bundled", "") + got
 	var cfg core.Config
 	if err := toml.Unmarshal([]byte(cfgText), &cfg); err != nil {
 		t.Fatalf("wizard output does not parse: %v\n%s", err, cfgText)

@@ -159,7 +159,7 @@ func (p *ConfigParser) ParseFile(path string) *ParseResult {
 			// Return a default config with an ErrNotFound so callers can decide
 			// whether to seed or fail. The default is normalized and anchored to
 			// the target config's directory so a first-run or separate-instance
-			// caller never leaks paths into ~/.kopos (KOP-490).
+			// caller never leaks paths into ~/.roboticus (KOP-490).
 			cfg := DefaultConfigForDir(instanceDir)
 			cfg.NormalizePaths()
 			result.Config = &cfg

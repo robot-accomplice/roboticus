@@ -311,7 +311,7 @@ type UpdateConfig struct {
 	Registries []string `json:"registries,omitempty" toml:"registries" mapstructure:"registries"` // catalog sources; default: ["https://kopos.ai/registry"]
 }
 
-// DefaultRegistryURL is the official kopos registry.
+// DefaultRegistryURL is the official roboticus registry.
 const DefaultRegistryURL = "https://kopos.ai/registry"
 
 // EffectiveRegistries returns the configured registries, or the default if none set.

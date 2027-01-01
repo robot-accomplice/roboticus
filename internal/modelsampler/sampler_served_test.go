@@ -45,7 +45,7 @@ func modelsServer(t *testing.T, servedID string) *httptest.Server {
 // and end. The 2026-11-24 loyd rows said "unsupported_local_provider" and so recorded nothing
 // about what answered; the served file must now be on the row, and a matching file is "ready".
 func TestSample_LocalOpenAIRecordsServedModel(t *testing.T) {
-	srv := modelsServer(t, "/Users/loyd/.kopos/embedder/gemma-4-12b-it-qat-q4_0.gguf")
+	srv := modelsServer(t, "/Users/loyd/.roboticus/embedder/gemma-4-12b-it-qat-q4_0.gguf")
 	got := Sample(context.Background(), servedCfg(srv.URL), "local-chat/gemma-4-12b-it-q4")
 	if got.ServedModel != "gemma-4-12b-it-qat-q4_0.gguf" {
 		t.Fatalf("ServedModel = %q, want the served file basename", got.ServedModel)

@@ -72,7 +72,7 @@ var securityAuditCmd = &cobra.Command{
 
 		configPath := viper.ConfigFileUsed()
 		if configPath == "" {
-			configPath = strings.Join([]string{os.Getenv("HOME"), ".kopos", "kopos.toml"}, "/")
+			configPath = strings.Join([]string{os.Getenv("HOME"), ".roboticus", "roboticus.toml"}, "/")
 		}
 
 		// Posture checks come from the shared auditor so this command and the mechanic

@@ -17,7 +17,7 @@ import (
 // deleting the wiring fails here even though the core unit tests stay green.
 func TestConfigDomain_ProposesUnsupportedKeysWithoutWriting(t *testing.T) {
 	const original = "[agent]\nname = \"duncan\"\nnmae = \"typo\"\n"
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(path, []byte(original), core.ConfigFilePerm); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestConfigDomain_ProposesUnsupportedKeysWithoutWriting(t *testing.T) {
 
 // The confirmed apply comments the key and reports having done so.
 func TestConfigDomain_ConfirmedApplyCommentsTheKey(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(path, []byte("[agent]\nname = \"duncan\"\nnmae = \"typo\"\n"), core.ConfigFilePerm); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestConfigDomain_ConfirmedApplyCommentsTheKey(t *testing.T) {
 // text the operator sees must name the replacement instead.
 func TestConfigDomain_DeprecatedKeyIsDescribedAsReplaced(t *testing.T) {
 	const replacement = "agent.tool_result_context_tokens"
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(path, []byte("[agent]\ntool_result_context_bytes = 8000\n"), core.ConfigFilePerm); err != nil {
 		t.Fatal(err)
 	}

@@ -44,7 +44,7 @@ func TestAgentCard(t *testing.T) {
 		t.Errorf("status = %d", rec.Code)
 	}
 	body := jsonBody(t, rec)
-	if body["name"] != "kopos" {
+	if body["name"] != "roboticus" {
 		t.Errorf("name = %v", body["name"])
 	}
 	if body["version"] != "dev" {

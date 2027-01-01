@@ -53,7 +53,7 @@ func (t *Theme) CLIFieldLabel(label string, width int) string {
 }
 
 // CLISectionLine renders a complete section heading line with the shared
-// Kopos section marker and caller-supplied indentation.
+// Roboticus section marker and caller-supplied indentation.
 func (t *Theme) CLISectionLine(indent, title string) string {
 	return indent + t.CLISectionTitle(title)
 }
@@ -118,7 +118,7 @@ func (t *Theme) CLIGradeColor(grade string) string {
 }
 
 // CLIVisibleWidth returns the printable width of a string after stripping ANSI
-// escape sequences. Kopos CLI layout code should use this instead of
+// escape sequences. Roboticus CLI layout code should use this instead of
 // len(...) whenever colored strings participate in column calculations.
 func CLIVisibleWidth(content string) int {
 	return len([]rune(CLIStripANSI(content)))

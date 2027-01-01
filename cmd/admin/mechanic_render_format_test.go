@@ -22,7 +22,7 @@ func TestPrintMechanicProposal_WrapsLongDetailWithinColumn(t *testing.T) {
 	printMechanicProposalTo(&buf, mechanic.Action{
 		Summary:     `models.primary references dead provider: "ghostprovider/some-model" (provider "ghostprovider" is not configured and is not a known bundled provider)`,
 		Reversal:    "the mechanic does not edit model references automatically",
-		Remediation: "repoint models.primary to a configured provider (e.g. `kopos config set models.primary <provider>/<model>`), or add the missing [providers.ghostprovider] entry so the reference resolves",
+		Remediation: "repoint models.primary to a configured provider (e.g. `roboticus config set models.primary <provider>/<model>`), or add the missing [providers.ghostprovider] entry so the reference resolves",
 	})
 
 	out := buf.String()
@@ -43,7 +43,7 @@ func TestPrintMechanicProposal_WrapsLongDetailWithinColumn(t *testing.T) {
 	//
 	// Whitespace is COLLAPSED before matching, because the phrase is wrapped and where it wraps
 	// depends on the width of the words around it. The product rename moved that wrap point --
-	// "kopos" is shorter than the old name, so the renderer began splitting the command mid-phrase
+	// "roboticus" is shorter than the old name, so the renderer began splitting the command mid-phrase
 	// and a contiguous-substring check failed on output that was perfectly correct. The intent is
 	// "the remediation is present", not "these bytes are adjacent", so the assertion now says that.
 	flat := strings.Join(strings.Fields(out), " ")

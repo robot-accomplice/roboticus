@@ -170,7 +170,7 @@ func TestClassifyCall_HardlineLeavesOrdinaryCallsAlone(t *testing.T) {
 	m := NewApprovalManager(allowEverything("bash", "write_file"))
 	cases := []struct{ tool, input string }{
 		{"bash", `{"command":"rm -rf ./build"}`},
-		{"bash", `{"command":"rm -rf /tmp/kopos-scratch"}`},
+		{"bash", `{"command":"rm -rf /tmp/roboticus-scratch"}`},
 		{"bash", `{"command":"ls -la ~/"}`},
 		{"bash", `{"command":"rm -rf ~/.cache"}`},
 		{"bash", `{"command":"rm -rf /home/jon/build"}`},

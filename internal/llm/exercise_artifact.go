@@ -44,7 +44,7 @@ var (
 
 func sharedCodeArtifactGoCache(evalDir string) string {
 	codeArtifactGoCacheOnce.Do(func() {
-		if dir, err := os.MkdirTemp("", "kopos-artifact-gocache-"); err == nil {
+		if dir, err := os.MkdirTemp("", "roboticus-artifact-gocache-"); err == nil {
 			codeArtifactGoCacheDir = dir
 		}
 	})
@@ -294,7 +294,7 @@ func scoreCodeSemantics(language, code string) float64 {
 }
 
 func runGoVetOnArtifact(src string) bool {
-	dir, err := os.MkdirTemp("", "kopos-go-vet-*")
+	dir, err := os.MkdirTemp("", "roboticus-go-vet-*")
 	if err != nil {
 		return false
 	}

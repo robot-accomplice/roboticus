@@ -11,11 +11,11 @@ import (
 )
 
 // README.md is the product's front door, and its config block is the only complete
-// kopos.toml a new operator is shown. Nothing validated it, so it rotted three ways
+// roboticus.toml a new operator is shown. Nothing validated it, so it rotted three ways
 // at once and the v1.7.0 ABORT premortem found all three:
 //
 //   - it pinned Qwen2.5-1.5B, the model THIS release retired as measured-unfit,
-//   - it claimed "`kopos setup` writes this for you" when setup writes the 3B floor,
+//   - it claimed "`roboticus setup` writes this for you" when setup writes the 3B floor,
 //   - and it named a bundled-llama.cpp route with no [models.local_chat_host]
 //     enable, which config validation REJECTS -- so an operator copying the
 //     documented example got ErrConfig on first run.
@@ -28,7 +28,7 @@ func TestREADMEConfigExampleIsAcceptedByTheRealValidator(t *testing.T) {
 	}
 
 	block := extractPrimaryTOMLBlock(t, string(readme))
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(path, []byte(block), 0o600); err != nil {
 		t.Fatalf("write example config: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestREADMEConfigExampleNamesTheModelSetupWrites(t *testing.T) {
 	}
 	block := extractPrimaryTOMLBlock(t, string(readme))
 	if !strings.Contains(block, core.BundledChatFloorGGUFFile) {
-		t.Fatalf("README config example does not name %s, the packaged chat floor `kopos setup` writes", core.BundledChatFloorGGUFFile)
+		t.Fatalf("README config example does not name %s, the packaged chat floor `roboticus setup` writes", core.BundledChatFloorGGUFFile)
 	}
 }
 

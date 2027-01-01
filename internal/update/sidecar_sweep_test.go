@@ -14,7 +14,7 @@ import (
 // startup so the install dir doesn't accumulate dead binaries.
 func TestSweepStaleUpdateSidecars_RemovesOldCanonical(t *testing.T) {
 	tmp := t.TempDir()
-	exe := filepath.Join(tmp, "kopos")
+	exe := filepath.Join(tmp, "roboticus")
 	if err := os.WriteFile(exe, []byte("exe"), 0o755); err != nil {
 		t.Fatalf("seed exe: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestSweepStaleUpdateSidecars_RemovesOldCanonical(t *testing.T) {
 // reserveOldSidecar should also be swept when stale.
 func TestSweepStaleUpdateSidecars_RemovesTimestampedFallback(t *testing.T) {
 	tmp := t.TempDir()
-	exe := filepath.Join(tmp, "kopos.exe")
+	exe := filepath.Join(tmp, "roboticus.exe")
 	if err := os.WriteFile(exe, []byte("exe"), 0o755); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestSweepStaleUpdateSidecars_RemovesTimestampedFallback(t *testing.T) {
 // confirmed is bad. The sweep must leave those alone.
 func TestSweepStaleUpdateSidecars_SparesFreshSidecars(t *testing.T) {
 	tmp := t.TempDir()
-	exe := filepath.Join(tmp, "kopos")
+	exe := filepath.Join(tmp, "roboticus")
 	if err := os.WriteFile(exe, []byte("exe"), 0o755); err != nil {
 		t.Fatalf("seed exe: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestSweepStaleUpdateSidecars_SparesFreshSidecars(t *testing.T) {
 // sweep must return 0 removals and must not touch the exe itself.
 func TestSweepStaleUpdateSidecars_NoSidecarsIsNoop(t *testing.T) {
 	tmp := t.TempDir()
-	exe := filepath.Join(tmp, "kopos")
+	exe := filepath.Join(tmp, "roboticus")
 	if err := os.WriteFile(exe, []byte("exe"), 0o755); err != nil {
 		t.Fatalf("seed exe: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestSweepStaleUpdateSidecars_NoSidecarsIsNoop(t *testing.T) {
 // the stat stage gives a clearer log trail.
 func TestSweepStaleUpdateSidecars_IgnoresDirectories(t *testing.T) {
 	tmp := t.TempDir()
-	exe := filepath.Join(tmp, "kopos")
+	exe := filepath.Join(tmp, "roboticus")
 	if err := os.WriteFile(exe, []byte("exe"), 0o755); err != nil {
 		t.Fatalf("seed exe: %v", err)
 	}

@@ -226,14 +226,14 @@ func chatProbeServer(t *testing.T, content string) *Client {
 }
 
 func TestValidateSidecarGeneration_PassesWhenModelGenerates(t *testing.T) {
-	c := chatProbeServer(t, "kopos")
+	c := chatProbeServer(t, "roboticus")
 	if err := ValidateSidecarGeneration(context.Background(), c); err != nil {
 		t.Fatalf("expected pass, got %v", err)
 	}
 }
 
 func TestValidateSidecarGeneration_PassesCaseInsensitively(t *testing.T) {
-	c := chatProbeServer(t, "Kopos.")
+	c := chatProbeServer(t, "Roboticus.")
 	if err := ValidateSidecarGeneration(context.Background(), c); err != nil {
 		t.Fatalf("expected pass, got %v", err)
 	}
@@ -300,7 +300,7 @@ func chatProbeServerReasoning(t *testing.T, content, reasoning string) *Client {
 // end (proving the wire's reasoning_content is read), or every thinking GGUF from the
 // Catalog kills local inference.
 func TestValidateSidecarGeneration_ThinkingModelEmptyContentIsAlive(t *testing.T) {
-	c := chatProbeServerReasoning(t, "", "Okay, the user wants me to reply with exactly the single word kopos. Let me make sure I")
+	c := chatProbeServerReasoning(t, "", "Okay, the user wants me to reply with exactly the single word roboticus. Let me make sure I")
 	if err := ValidateSidecarGeneration(context.Background(), c); err != nil {
 		t.Fatalf("a thinking model emitting reasoning must validate as alive; got %v", err)
 	}
@@ -316,8 +316,8 @@ func TestEvaluateSidecarGenerationProbe(t *testing.T) {
 		reasoning string
 		wantErr   bool
 	}{
-		{"non-thinking clean answer", "kopos", "", false},
-		{"thinking model, empty content + reasoning (Qwen3 prod case)", "", "Okay, let me think about kopos...", false},
+		{"non-thinking clean answer", "roboticus", "", false},
+		{"thinking model, empty content + reasoning (Qwen3 prod case)", "", "Okay, let me think about roboticus...", false},
 		{"thinking model, off-token content but reasoning present", "Sure thing", "reasoning about the request", false},
 		{"non-thinking garbage (no token, no reasoning) fails", "I am a teapot", "", true},
 		{"dead host: empty content and no reasoning fails", "", "", true},

@@ -94,7 +94,7 @@ func TestBehaviorSoak_MixedToolAndConversationContinuity25Turns(t *testing.T) {
 	if exec.finalSession != nil {
 		assertNoFrameworkContinuationScaffold(t, joinSessionMessages(exec.finalSession))
 	}
-	if os.Getenv("KOPOS_SOAK_TRANSCRIPT") == "1" {
+	if os.Getenv("ROBOTICUS_SOAK_TRANSCRIPT") == "1" {
 		t.Logf("mixed continuity transcript:\n%s", joinSessionMessages(exec.finalSession))
 	}
 }
@@ -140,7 +140,7 @@ func (e *continuitySoakExecutor) RunLoop(_ context.Context, session *Session) (s
 	case isStateContinuationEnvelope(latest) && strings.Contains(latest, "score elements"):
 		expectTurnExecutionContains("prior assistant excerpt", "score elements")(e.t, session)
 	case strings.Contains(latest, "use the evidence from the repo inspection"):
-		expectSessionContains("/Users/operator/code/kopos", "architecture documents", "docs/architecture")(e.t, session)
+		expectSessionContains("/Users/operator/code/roboticus", "architecture documents", "docs/architecture")(e.t, session)
 	case strings.Contains(latest, "you said you were doing this"):
 		expectSessionContains("ghola", "Metacritic", "retrieved HTML")(e.t, session)
 	case strings.Contains(latest, "where did we land"):
@@ -156,7 +156,7 @@ func (e *continuitySoakExecutor) RunLoop(_ context.Context, session *Session) (s
 	if strings.Contains(latest, "review all of the subdirectories associated with the project") {
 		session.AddToolResult("repo-review-list", "list_directory", "cmd\ndocs\ninternal\nscripts\ntestutil", false)
 		session.AddToolResult("repo-review-read", "read_file", "docs/architecture-gap-report.md and docs/architecture-rules-diagrams.md inspected", false)
-		proof := agenttools.NewArtifactReadProof("workspace_file", "/Users/operator/code/kopos/internal/pipeline/pipeline.go", "package pipeline\nfunc RunPipeline(ctx context.Context, p *Pipeline, cfg Config, input Input) (*Outcome, error) { return p.Run(ctx, cfg, input) }")
+		proof := agenttools.NewArtifactReadProof("workspace_file", "/Users/operator/code/roboticus/internal/pipeline/pipeline.go", "package pipeline\nfunc RunPipeline(ctx context.Context, p *Pipeline, cfg Config, input Input) (*Outcome, error) { return p.Run(ctx, cfg, input) }")
 		session.AddToolResultWithMetadata("repo-review-code-read", "read_file", proof.Content, proof.Metadata(), false)
 	}
 	if strings.Contains(latest, "ghola tool") {
@@ -167,7 +167,7 @@ func (e *continuitySoakExecutor) RunLoop(_ context.Context, session *Session) (s
 	}
 	if strings.Contains(latest, "use the evidence from the repo inspection") {
 		session.AddToolResult("arch-read", "read_file", "docs/architecture-gap-report.md and docs/architecture-rules-diagrams.md inspected", false)
-		proof := agenttools.NewArtifactReadProof("workspace_file", "/Users/operator/code/kopos/internal/pipeline/pipeline.go", "package pipeline\nfunc RunPipeline(ctx context.Context, p *Pipeline, cfg Config, input Input) (*Outcome, error) { return p.Run(ctx, cfg, input) }")
+		proof := agenttools.NewArtifactReadProof("workspace_file", "/Users/operator/code/roboticus/internal/pipeline/pipeline.go", "package pipeline\nfunc RunPipeline(ctx context.Context, p *Pipeline, cfg Config, input Input) (*Outcome, error) { return p.Run(ctx, cfg, input) }")
 		session.AddToolResultWithMetadata("arch-code-read", "read_file", proof.Content, proof.Metadata(), false)
 	}
 	if strings.Contains(latest, "you said you were doing this") {
@@ -225,14 +225,14 @@ func (i *continuitySoakIngestor) Joined() string {
 
 func mixedContinuityPrompts() []string {
 	return []string{
-		"Please review the code at ~/code/kopos and tell me if you have any suggestions",
+		"Please review the code at ~/code/roboticus and tell me if you have any suggestions",
 		"That's useful, but review the code itself starting with the architecture documents and see if best practices are being followed",
 		"Please do",
 		"Where are the architecture documents in this repository?",
 		"Focus on docs/architecture-gap-report.md and docs/architecture-rules-diagrams.md first",
 		"go ahead",
 		"The architecture documents are within the code repository you already reviewed",
-		"Please review all of the subdirectories associated with the project at ~/code/kopos and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation.",
+		"Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation.",
 		"What problem are we trying to solve with this review?",
 		"Now narrow that to the agent continuity and tool-use seams",
 		"Use the evidence from the repo inspection before answering",
@@ -264,7 +264,7 @@ func continuityResponseForLatestUser(latest string) string {
 	case isStateContinuationEnvelope(latest) && strings.Contains(latest, "score elements"):
 		return "I will proceed with Playwright-backed score extraction from the observed Metacritic.com page."
 	case strings.Contains(latest, "please review the code"):
-		return "I inspected /Users/operator/code/kopos and found cmd, docs, internal, scripts, and testutil. I should next review the architecture documents before judging code quality. Would you like me to proceed?"
+		return "I inspected /Users/operator/code/roboticus and found cmd, docs, internal, scripts, and testutil. I should next review the architecture documents before judging code quality. Would you like me to proceed?"
 	case strings.Contains(latest, "starting with the architecture documents"):
 		return "The next action is to read the repository architecture documents under docs and compare their rules to implementation seams. Please confirm if I should proceed."
 	case strings.Contains(latest, "where are the architecture documents"):
@@ -272,7 +272,7 @@ func continuityResponseForLatestUser(latest string) string {
 	case strings.Contains(latest, "focus on docs/architecture"):
 		return "I will focus on docs/architecture-gap-report.md and docs/architecture-rules-diagrams.md, then compare those rules to code paths. Should I proceed with that comparison?"
 	case strings.Contains(latest, "within the code repository"):
-		return "Correct; the documents are inside /Users/operator/code/kopos, so no separate vault allowlist is required."
+		return "Correct; the documents are inside /Users/operator/code/roboticus, so no separate vault allowlist is required."
 	case strings.Contains(latest, "look at the subfolders") ||
 		strings.Contains(latest, "review all of the subdirectories associated with the project"):
 		return "I found the docs under the repository and compared them against code ownership seams without inventing an access denial."
@@ -299,7 +299,7 @@ func continuityResponseForLatestUser(latest string) string {
 	case strings.Contains(latest, "return to the code review"):
 		return "The architectural rule violated by false access denial is continuity truth: proven repository access cannot be discarded by a later generic response."
 	case strings.Contains(latest, "repository evidence"):
-		return "The established repository evidence remains /Users/operator/code/kopos with architecture docs under docs."
+		return "The established repository evidence remains /Users/operator/code/roboticus with architecture docs under docs."
 	case strings.Contains(latest, "tests should catch"):
 		return "Future tests should include a 25-turn mixed continuity soak, false access denial guard tests, and tool-capability continuity checks."
 	case strings.Contains(latest, "web/tool continuity"):

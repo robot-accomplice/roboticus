@@ -23,9 +23,9 @@ const (
 
 // ErrRefused means a daemon answered and refused the caller (HTTP 401 or 403). The daemon
 // is running: a caller must never treat this as "no daemon" and fall back to a local write.
-var ErrRefused = errors.New("daemon refused the request (set --api-key or KOPOS_API_KEY to server.api_key)")
+var ErrRefused = errors.New("daemon refused the request (set --api-key or ROBOTICUS_API_KEY to server.api_key)")
 
-// Client talks to a running Kopos daemon through the non-REST control seam.
+// Client talks to a running Roboticus daemon through the non-REST control seam.
 type Client struct {
 	Endpoint string
 	Timeout  time.Duration

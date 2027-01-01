@@ -23,13 +23,13 @@ var appsCmd = &cobra.Command{
 var appsInstallCmd = &cobra.Command{
 	Use:   "install <name|path>",
 	Short: "Install an app package as an isolated profile",
-	Long: `Install a kopos app as an isolated profile with its own database,
+	Long: `Install a roboticus app as an isolated profile with its own database,
 workspace/persona, skills, and subagents. Apps come from the kopos-apps
 collection (https://github.com/Outrider-Labs/kopos-apps).
 
 Provide a local app directory path, or an app name resolved against --source
 (a local kopos-apps checkout). Run the installed profile with:
-  kopos serve --profile <name>`,
+  roboticus serve --profile <name>`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		source, _ := cmd.Flags().GetString("source")
@@ -78,7 +78,7 @@ func reportInstall(res *appstate.InstallResult, err error) error {
 	}
 	fmt.Printf("Installed %q (v%s) as profile %q\n", res.Name, res.Manifest.Package.Version, res.Name)
 	fmt.Printf("  %d skills, %d subagents, %d themes, %d schedules · %s\n", res.SkillsCount, res.SubagentsCount, res.ThemesCount, res.SchedulesCount, res.ProfileDir)
-	fmt.Printf("  run it: kopos serve --profile %s\n", res.Name)
+	fmt.Printf("  run it: roboticus serve --profile %s\n", res.Name)
 	return nil
 }
 

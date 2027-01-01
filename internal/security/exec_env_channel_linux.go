@@ -13,7 +13,7 @@ import (
 // so an environment of any size is hidden. A pipe held only 64 KiB, and a larger environment
 // stayed visible.
 func execEnvChannel(payload []byte) (int, error) {
-	fd, err := unix.MemfdCreate("kopos-exec-env", 0) // no MFD_CLOEXEC: the new image reads it
+	fd, err := unix.MemfdCreate("roboticus-exec-env", 0) // no MFD_CLOEXEC: the new image reads it
 	if err != nil {
 		return -1, fmt.Errorf("memfd: %w", err)
 	}

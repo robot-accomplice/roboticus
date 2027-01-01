@@ -63,7 +63,7 @@ func TestServiceInstallConfigResolvesSudoUser(t *testing.T) {
 		t.Skip("needs a resolvable non-root current user")
 	}
 	t.Setenv("SUDO_USER", cur.Username)
-	cfg := ServiceInstallConfig(nil, "/etc/kopos/kopos.toml")
+	cfg := ServiceInstallConfig(nil, "/etc/roboticus/roboticus.toml")
 	if cfg.UserName != cur.Username {
 		t.Errorf("UserName=%q, want %q (run as the installing user, not root)", cfg.UserName, cur.Username)
 	}

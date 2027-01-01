@@ -1,5 +1,5 @@
 # ============================================================================
-# Kopos CI Pipeline
+# Roboticus CI Pipeline
 # ============================================================================
 # Multi-stage workflow: lint -> test/fuzz/integration (parallel) -> build/security
 # Pure-Go project with modernc.org/sqlite (no CGO required).
@@ -569,7 +569,7 @@ jobs:
         run: |
           go build -trimpath \
             -ldflags="-s -w -X roboticus/internal/version.Version=ci-${COMMIT_SHA:0:8} -X roboticus/cmd/internal/cmdutil.Version=ci-${COMMIT_SHA:0:8} -X roboticus/internal/daemon.version=ci-${COMMIT_SHA:0:8}" \
-            -o kopos .
+            -o roboticus .
 
       - name: Cross-compile supported platforms
         env:
@@ -584,7 +584,7 @@ jobs:
             if [ "${goos}" = "windows" ]; then
               suffix=".exe"
             fi
-            output="build/ci/kopos-${goos}-${goarch}${suffix}"
+            output="build/ci/roboticus-${goos}-${goarch}${suffix}"
             echo "building ${target} -> ${output}"
             GOOS="${goos}" GOARCH="${goarch}" go build -trimpath \
               -ldflags="-s -w -X roboticus/internal/version.Version=ci-${COMMIT_SHA:0:8} -X roboticus/cmd/internal/cmdutil.Version=ci-${COMMIT_SHA:0:8} -X roboticus/internal/daemon.version=ci-${COMMIT_SHA:0:8}" \
@@ -592,13 +592,13 @@ jobs:
           done
 
       - name: Verify binary runs
-        run: ./kopos version
+        run: ./roboticus version
 
       - name: Upload binary artifact
         uses: actions/upload-artifact@v7
         with:
-          name: kopos-linux-amd64
-          path: kopos
+          name: roboticus-linux-amd64
+          path: roboticus
           retention-days: 30
 
   # --------------------------------------------------------------------------

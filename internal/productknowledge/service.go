@@ -44,7 +44,7 @@ func newServiceFromFS(fsys fs.FS, rootLabel string) (*Service, error) {
 // air-gapped install is never blind to its own function/config/operations (KOP-92 (#325)
 // offline-first) -- absence of a fetched pack is normal, not an error.
 func NewServiceFromCandidates(candidates []string) (*Service, error) {
-	envRoot := strings.TrimSpace(os.Getenv("KOPOS_PRODUCT_KNOWLEDGE_ROOT"))
+	envRoot := strings.TrimSpace(os.Getenv("ROBOTICUS_PRODUCT_KNOWLEDGE_ROOT"))
 	if envRoot != "" {
 		if abs, err := filepath.Abs(envRoot); err == nil {
 			envRoot = abs
@@ -79,7 +79,7 @@ func NewServiceFromCandidates(candidates []string) (*Service, error) {
 
 // isOnDiskPackStale returns true when an auto-discovered on-disk pack is strictly older than
 // the compiled-in embedded pack. Comparing pack_version first (then release semver when either
-// pack_version is absent) prevents a leftover pre-upgrade ~/.kopos/product-knowledge directory
+// pack_version is absent) prevents a leftover pre-upgrade ~/.roboticus/product-knowledge directory
 // from silently shadowing a newer binary's embedded self-knowledge.
 func isOnDiskPackStale(onDisk, embedded Manifest) bool {
 	if onDisk.PackVersion != "" && embedded.PackVersion != "" {
@@ -183,7 +183,7 @@ func FindRoot(candidates []string) (string, error) {
 
 func CandidateRoots(installedRoot string) []string {
 	var roots []string
-	if envRoot := strings.TrimSpace(os.Getenv("KOPOS_PRODUCT_KNOWLEDGE_ROOT")); envRoot != "" {
+	if envRoot := strings.TrimSpace(os.Getenv("ROBOTICUS_PRODUCT_KNOWLEDGE_ROOT")); envRoot != "" {
 		roots = append(roots, envRoot)
 	}
 	if installedRoot != "" {

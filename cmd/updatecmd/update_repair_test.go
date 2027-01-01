@@ -15,9 +15,9 @@ func TestRunInstallCleanup_ReconcilesUpdaterState(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
 
-	configPath := filepath.Join(home, ".kopos", "kopos.toml")
-	providersPath := filepath.Join(home, ".kopos", "providers.toml")
-	skillsDir := filepath.Join(home, ".kopos", "skills")
+	configPath := filepath.Join(home, ".roboticus", "roboticus.toml")
+	providersPath := filepath.Join(home, ".roboticus", "providers.toml")
+	skillsDir := filepath.Join(home, ".roboticus", "skills")
 	if err := os.MkdirAll(skillsDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestRunInstallCleanup_ReconcilesUpdaterState(t *testing.T) {
 
 func TestCleanupStaleSidecars_RemovesOldFiles(t *testing.T) {
 	dir := t.TempDir()
-	execPath := filepath.Join(dir, "kopos.exe")
+	execPath := filepath.Join(dir, "roboticus.exe")
 	if err := os.WriteFile(execPath, []byte("current"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestCleanupStaleSidecars_RemovesOldFiles(t *testing.T) {
 
 func TestCleanupStaleSidecars_ManualActionNamesBlockedPathsAndCommand(t *testing.T) {
 	dir := t.TempDir()
-	execPath := filepath.Join(dir, "kopos.exe")
+	execPath := filepath.Join(dir, "roboticus.exe")
 	if err := os.WriteFile(execPath, []byte("current"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -100,31 +100,31 @@ func TestCleanupStaleSidecars_ManualActionNamesBlockedPathsAndCommand(t *testing
 	if !strings.Contains(action.SuggestedCommand, blocked) {
 		t.Fatalf("suggested command %q missing blocked path %q", action.SuggestedCommand, blocked)
 	}
-	if !strings.Contains(strings.ToLower(action.SuggestedCommand), "stop kopos") {
+	if !strings.Contains(strings.ToLower(action.SuggestedCommand), "stop roboticus") {
 		t.Fatalf("suggested command %q missing stop prerequisite", action.SuggestedCommand)
 	}
-	if !strings.Contains(strings.ToLower(action.Detail), "rerun `kopos upgrade all`") {
+	if !strings.Contains(strings.ToLower(action.Detail), "rerun `roboticus upgrade all`") {
 		t.Fatalf("detail %q missing preferred rerun guidance", action.Detail)
 	}
-	if !strings.Contains(strings.ToLower(action.Detail), "running kopos daemon") {
+	if !strings.Contains(strings.ToLower(action.Detail), "running roboticus daemon") {
 		t.Fatalf("detail %q missing likely running-daemon/process cause", action.Detail)
 	}
 }
 
 func TestPrintRepairActions_DeduplicatesStaleSidecarManualAction(t *testing.T) {
-	blocked := filepath.Join(t.TempDir(), "kopos.exe.old")
+	blocked := filepath.Join(t.TempDir(), "roboticus.exe.old")
 	actions := []RepairAction{
 		{
 			Name:             "stale_sidecars",
 			Status:           "needs_manual_action",
-			Detail:           "removed some sidecars; blocked sidecars may be held by a running Kopos daemon or another process. Stop Kopos and rerun `kopos upgrade all`; if still blocked, use the fallback command. Blocked sidecars: " + blocked + " (remove failed: access denied)",
-			SuggestedCommand: "Stop Kopos, then run in an elevated PowerShell: Remove-Item -LiteralPath '" + blocked + "' -Force",
+			Detail:           "removed some sidecars; blocked sidecars may be held by a running Roboticus daemon or another process. Stop Roboticus and rerun `roboticus upgrade all`; if still blocked, use the fallback command. Blocked sidecars: " + blocked + " (remove failed: access denied)",
+			SuggestedCommand: "Stop Roboticus, then run in an elevated PowerShell: Remove-Item -LiteralPath '" + blocked + "' -Force",
 		},
 		{
 			Name:             "stale_sidecars",
 			Status:           "needs_manual_action",
-			Detail:           "blocked sidecars may be held by a running Kopos daemon or another process. Stop Kopos and rerun `kopos upgrade all`; if still blocked, use the fallback command. Blocked sidecars: " + blocked + " (remove failed: access denied)",
-			SuggestedCommand: "Stop Kopos, then run in an elevated PowerShell: Remove-Item -LiteralPath '" + blocked + "' -Force",
+			Detail:           "blocked sidecars may be held by a running Roboticus daemon or another process. Stop Roboticus and rerun `roboticus upgrade all`; if still blocked, use the fallback command. Blocked sidecars: " + blocked + " (remove failed: access denied)",
+			SuggestedCommand: "Stop Roboticus, then run in an elevated PowerShell: Remove-Item -LiteralPath '" + blocked + "' -Force",
 		},
 	}
 	var out bytes.Buffer

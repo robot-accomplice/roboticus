@@ -31,7 +31,7 @@ import (
 // the fallback path ZERO times. This file closes that coverage gap.
 func TestReserveOldSidecar_FallsBackWhenCanonicalLocked_Windows(t *testing.T) {
 	tmp := t.TempDir()
-	exe := filepath.Join(tmp, "kopos.exe")
+	exe := filepath.Join(tmp, "roboticus.exe")
 	if err := os.WriteFile(exe, []byte("exe"), 0o755); err != nil {
 		t.Fatalf("seed exe: %v", err)
 	}

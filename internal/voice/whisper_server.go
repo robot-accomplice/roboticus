@@ -20,7 +20,7 @@ import (
 // requirement 1). It labels every transcript and every readiness problem the sidecar produces.
 //
 // The name is `bundled-whisper.cpp` rather than `whisper-server` because the `bundled-` prefix
-// is the whole point: it says this process came WITH kopos, names the engine it runs, and
+// is the whole point: it says this process came WITH roboticus, names the engine it runs, and
 // says it is NOT the operator's own install of that engine. The previous label named only the
 // upstream binary, so a transcript from this daemon-owned sidecar and a transcript from an
 // operator's own whisper-server read identically - and provenance that has to be inferred is
@@ -103,7 +103,7 @@ func NewWhisperServerTranscriber(cfg WhisperServerConfig) *WhisperServerTranscri
 //
 // Why an attestation and not a probe: whisper.cpp's stock whisper-server exposes
 // no loaded-model name (no /models or /props endpoint; /inference does not echo
-// it; /health returns only a status). The kopos daemon therefore fronts it
+// it; /health returns only a status). The roboticus daemon therefore fronts it
 // with an endpoint that reports the model it launched and the SHA256 it measured
 // off that model file. An endpoint that cannot produce that attestation is not
 // the daemon-owned one - it is a stock whisper-server, another instance, or an
@@ -209,7 +209,7 @@ func probeWhisperAttestation(ctx context.Context, client *http.Client, baseURL, 
 	gotDigest := strings.ToLower(strings.TrimSpace(health.ArtifactSHA256))
 	if gotDigest == "" {
 		return FailureBackendFailed, fmt.Errorf(
-			"the listener at %s attests no artifact, so it is not the kopos-owned whisper endpoint; refusing to send audio to it",
+			"the listener at %s attests no artifact, so it is not the roboticus-owned whisper endpoint; refusing to send audio to it",
 			base)
 	}
 	if gotDigest != wantDigest {

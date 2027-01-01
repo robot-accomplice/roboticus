@@ -89,7 +89,7 @@ func realUserHomeFromEnv() string {
 }
 
 // panicIfTestWritingRealUserFile makes it IMPOSSIBLE for a test to write the developer's real
-// ~/.kopos, rather than merely discouraged.
+// ~/.roboticus, rather than merely discouraged.
 //
 // A test that fails to redirect home does not fail -- it silently writes the developer's live
 // config, wallet, keystore, or state.db and passes green. That is not theoretical: on 2026-07-16
@@ -111,17 +111,17 @@ func panicIfTestWritingRealUserFile(path string) {
 	if realUserHomeAtStartup == "" {
 		return
 	}
-	realDir := filepath.Join(realUserHomeAtStartup, ".kopos")
+	realDir := filepath.Join(realUserHomeAtStartup, ".roboticus")
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return
 	}
 	rel, err := filepath.Rel(realDir, abs)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return // outside the real ~/.kopos: a temp path, which is what tests should use
+		return // outside the real ~/.roboticus: a temp path, which is what tests should use
 	}
 	panic("test attempted to write the REAL user file " + abs + "\n" +
-		"This would destroy the developer's live kopos state (config/wallet/keystore/db).\n" +
+		"This would destroy the developer's live roboticus state (config/wallet/keystore/db).\n" +
 		"Redirect home first: testutil.SetHome(t, t.TempDir()), or setHome(t, t.TempDir()) inside package core.")
 }
 

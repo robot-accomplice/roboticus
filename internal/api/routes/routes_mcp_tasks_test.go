@@ -133,7 +133,7 @@ func TestGetMCPServerAndTestEndpoint(t *testing.T) {
 }
 
 func TestValidateSSEMCPServer(t *testing.T) {
-	const tokenEnv = "KOPOS_TEST_ROUTE_SSE_TOKEN"
+	const tokenEnv = "ROBOTICUS_TEST_ROUTE_SSE_TOKEN"
 	t.Setenv(tokenEnv, "route-token")
 
 	var responseCh = make(chan json.RawMessage, 8)

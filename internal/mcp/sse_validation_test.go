@@ -269,7 +269,7 @@ func newReleaseChecklistSSEFixture(fixtureName, fixtureVersion, toolName, toolDe
 }
 
 func TestValidateSSETarget_ProducesStructuredEvidence(t *testing.T) {
-	const tokenEnv = "KOPOS_TEST_SSE_VALIDATE_TOKEN"
+	const tokenEnv = "ROBOTICUS_TEST_SSE_VALIDATE_TOKEN"
 	t.Setenv(tokenEnv, "validate-token")
 
 	var getAuth, postAuth string

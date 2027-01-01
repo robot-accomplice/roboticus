@@ -18,7 +18,7 @@ import (
 )
 
 // isolatedEmbedderConfig names a temp instance dir explicitly. An unnamed one falls back to the
-// operator's real ~/.kopos, and these tests write a fake llama-server into it.
+// operator's real ~/.roboticus, and these tests write a fake llama-server into it.
 func isolatedEmbedderConfig(t *testing.T) *core.Config {
 	t.Helper()
 	home := t.TempDir()
@@ -31,7 +31,7 @@ func isolatedEmbedderConfig(t *testing.T) *core.Config {
 	return &cfg
 }
 
-// unusedPort points KOPOS_EMBEDDER_PORT at a port nothing listens on, so a live sidecar on the
+// unusedPort points ROBOTICUS_EMBEDDER_PORT at a port nothing listens on, so a live sidecar on the
 // default port (a running daemon's) cannot be picked up by a test that means to start one.
 func unusedPort(t *testing.T) int {
 	t.Helper()

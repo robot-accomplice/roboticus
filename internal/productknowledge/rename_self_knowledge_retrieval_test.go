@@ -7,7 +7,7 @@ import (
 
 // TestRenamedSelfKnowledgeFactsAreRetrievable verifies KOP-9:
 // operator questions about config paths, install URL, and environment variables
-// retrieve current Kopos paths (~/.kopos, kopos.toml, KOPOS_*, kopos.ai) from
+// retrieve current Roboticus paths (~/.roboticus, roboticus.toml, ROBOTICUS_*, kopos.ai) from
 // the embedded product-knowledge pack — never stale live roboticus instructions
 // — and includes a negative control proving unrelated queries do not match.
 func TestRenamedSelfKnowledgeFactsAreRetrievable(t *testing.T) {
@@ -24,20 +24,20 @@ func TestRenamedSelfKnowledgeFactsAreRetrievable(t *testing.T) {
 	}{
 		{
 			name:      "config file and directory",
-			query:     "where is my config file kopos.toml config directory",
-			wantAny:   []string{"~/.kopos/kopos.toml", "kopos.toml"},
+			query:     "where is my config file roboticus.toml config directory",
+			wantAny:   []string{"~/.roboticus/roboticus.toml", "roboticus.toml"},
 			forbidAll: []string{"~/.roboticus/roboticus.toml", "https://roboticus.ai/install.sh"},
 		},
 		{
 			name:      "installer URL",
 			query:     "how do I run the install script Basic Setup",
-			wantAny:   []string{"https://kopos.ai/install.sh", "kopos init"},
+			wantAny:   []string{"https://kopos.ai/install.sh", "roboticus init"},
 			forbidAll: []string{"https://roboticus.ai/install.sh"},
 		},
 		{
 			name:      "environment variables",
-			query:     "what environment variable overrides config KOPOS_HOME",
-			wantAny:   []string{"KOPOS_"},
+			query:     "what environment variable overrides config ROBOTICUS_HOME",
+			wantAny:   []string{"ROBOTICUS_"},
 			forbidAll: []string{"https://roboticus.ai/install.sh"},
 		},
 	}
@@ -66,9 +66,9 @@ func TestRenamedSelfKnowledgeFactsAreRetrievable(t *testing.T) {
 		})
 	}
 
-	// Negative control: a nonsense query must not return Kopos install/config facts.
+	// Negative control: a nonsense query must not return Roboticus install/config facts.
 	neg := svc.SourceSummaryFor("zxqjv_unmatched_control_token_99182", 5)
-	if strings.Contains(neg, "https://kopos.ai/install.sh") || strings.Contains(neg, "~/.kopos/kopos.toml") {
+	if strings.Contains(neg, "https://kopos.ai/install.sh") || strings.Contains(neg, "~/.roboticus/roboticus.toml") {
 		t.Fatalf("negative control query unexpectedly returned setup/config passages: %q", neg)
 	}
 }

@@ -30,7 +30,7 @@ func TagContent(content string, secret []byte) string {
 }
 
 // boundaryOpenLabel is the fixed text whose HMAC is the opening tag of every tagged block.
-const boundaryOpenLabel = "kopos-trust-boundary-open"
+const boundaryOpenLabel = "roboticus-trust-boundary-open"
 
 func openingTag(secret []byte) string { return computeHMAC(boundaryOpenLabel, secret) }
 

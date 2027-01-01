@@ -10,7 +10,7 @@ import (
 	"roboticus/internal/core"
 )
 
-// An approval setting the operator writes in kopos.toml must reach every approval manager that can
+// An approval setting the operator writes in roboticus.toml must reach every approval manager that can
 // gate a turn with an operator present. KOP-391 added spend_threshold and require_confirmation to
 // the daemon copy only, so a TUI turn ignored both with no warning. These tests hold the copy in
 // one place and hold that place complete.

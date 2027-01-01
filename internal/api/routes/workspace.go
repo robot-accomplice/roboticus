@@ -96,7 +96,7 @@ func unsafeConfigConfirmed(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
-	v := strings.TrimSpace(strings.ToLower(r.Header.Get("X-Kopos-Confirm-Unsafe")))
+	v := strings.TrimSpace(strings.ToLower(r.Header.Get("X-Roboticus-Confirm-Unsafe")))
 	return v == "true" || v == "1" || v == "yes"
 }
 

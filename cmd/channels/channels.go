@@ -98,8 +98,8 @@ var mailSmokeOptions struct {
 	timeout       time.Duration
 }
 
-const defaultMailSmokeSubject = "Kopos mail smoke"
-const defaultMailSmokeBody = "Kopos mail smoke test."
+const defaultMailSmokeSubject = "Roboticus mail smoke"
+const defaultMailSmokeBody = "Roboticus mail smoke test."
 
 var channelsMailSmokeCmd = &cobra.Command{
 	Use:   "mail-smoke",
@@ -177,7 +177,7 @@ const channelProbeNote = "configuration probe only; outbound delivery requires a
 var channelsDisconnectYes bool
 
 // channelsConnectCmd interactively configures a channel, stores secrets in the
-// keystore with no echo, and writes validated config to kopos.toml (KOP-385).
+// keystore with no echo, and writes validated config to roboticus.toml (KOP-385).
 var channelsConnectCmd = &cobra.Command{
 	Use:   "connect <platform>",
 	Short: "Configure a channel adapter and store its secrets in the keystore",

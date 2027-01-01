@@ -67,7 +67,7 @@ func describeRefusals(refusals []turnRefusal) string {
 }
 
 func describeApprovalRefusal(toolName string, decision policy.ApprovalStatus) string {
-	// WHY THERE IS NO "approve it in Kopos" ANY MORE. That sentence sent the reader to a separate
+	// WHY THERE IS NO "approve it in Roboticus" ANY MORE. That sentence sent the reader to a separate
 	// view to answer a question asked in their own chat, which is not allowed for a known operator
 	// or principal (Jon, 2026-11-23). The question is now asked and answered in the same chat, so
 	// the only fact left to state is that no answer arrived in time.

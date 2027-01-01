@@ -43,7 +43,7 @@ func TestRunMacOSSpeechStatus_ForwardsConfiguredLocale(t *testing.T) {
 	}
 	t.Cleanup(func() { runMacOSSpeechHelperFn = previous })
 
-	if _, err := runMacOSSpeechStatus(context.Background(), "kopos-speech", "fr-FR"); err != nil {
+	if _, err := runMacOSSpeechStatus(context.Background(), "roboticus-speech", "fr-FR"); err != nil {
 		t.Fatalf("runMacOSSpeechStatus returned error: %v", err)
 	}
 	want := []string{macOSSpeechStatusSubcommand, macOSSpeechLocaleFlag, "fr-FR"}
@@ -63,7 +63,7 @@ func TestRunMacOSSpeechStatus_OmitsLocaleFlagWhenUnset(t *testing.T) {
 	}
 	t.Cleanup(func() { runMacOSSpeechHelperFn = previous })
 
-	if _, err := runMacOSSpeechStatus(context.Background(), "kopos-speech", ""); err != nil {
+	if _, err := runMacOSSpeechStatus(context.Background(), "roboticus-speech", ""); err != nil {
 		t.Fatalf("runMacOSSpeechStatus returned error: %v", err)
 	}
 	if strings.Join(gotArgs, " ") != macOSSpeechStatusSubcommand {

@@ -55,7 +55,7 @@ func (d *Daemon) logInFlightTurnsOnShutdown() {
 }
 
 // inFlightTurnSummaries formats active pipeline turns for GET /api/runtime/inflight
-// and `kopos daemon inflight` (KOP-397).
+// and `roboticus daemon inflight` (KOP-397).
 func (d *Daemon) inFlightTurnSummaries() []map[string]any {
 	active := d.activeInFlightTurns()
 	now := time.Now()

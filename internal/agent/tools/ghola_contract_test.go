@@ -17,7 +17,7 @@ import (
 )
 
 // On 2026-12-05 (turns 56444e1c, 58dbe809) every ghola call exited 2 and printed ghola's usage text.
-// ghola 1.0.0 dropped the v0 flags Kopos sent (-L, -X, -i, --timeout in milliseconds), and it reads
+// ghola 1.0.0 dropped the v0 flags Roboticus sent (-L, -X, -i, --timeout in milliseconds), and it reads
 // an option value only in --name=value form. The argv unit tests pinned the v0 strings, so they
 // passed while every real call failed. This test runs the installed binary against a local server.
 func gholaForContract(t *testing.T) string {

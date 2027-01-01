@@ -31,7 +31,7 @@ func TestImportConfigFile_BacksUpTheConfigItReplaces(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	src := filepath.Join(t.TempDir(), "kopos.toml")
+	src := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(src, []byte("[agent]\nname = \"imported\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestImportConfigFile_RejectsInvalidTOMLBeforeWriting(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	src := filepath.Join(t.TempDir(), "kopos.toml")
+	src := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(src, []byte("{{ this is not toml"), 0o644); err != nil {
 		t.Fatal(err)
 	}

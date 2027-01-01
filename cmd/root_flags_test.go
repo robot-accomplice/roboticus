@@ -7,13 +7,13 @@ import (
 )
 
 // KOP-437: the daemon re-decodes the file on every hot reload. A --api-key flag or a
-// KOPOS_* env value that only viper knew about was lost on the first reload, so the
+// ROBOTICUS_* env value that only viper knew about was lost on the first reload, so the
 // running daemon silently fell back to the file's value. processConfigOverrides carries
 // both into the effective config, with viper's precedence: flag over env over file.
 func TestProcessConfigOverrides_FlagBeatsEnvAndReachesLoadConfig(t *testing.T) {
 	isolateInitConfig(t)
-	t.Setenv("KOPOS_API_KEY", "env-key")
-	t.Setenv("KOPOS_SERVER.BIND", "10.0.0.7")
+	t.Setenv("ROBOTICUS_API_KEY", "env-key")
+	t.Setenv("ROBOTICUS_SERVER.BIND", "10.0.0.7")
 
 	flag := rootCmd.PersistentFlags().Lookup("api-key")
 	oldValue := flag.Value.String()
@@ -28,10 +28,10 @@ func TestProcessConfigOverrides_FlagBeatsEnvAndReachesLoadConfig(t *testing.T) {
 
 	overrides := processConfigOverrides()
 	if got := overrides["server.api_key"]; got != "flag-key" {
-		t.Fatalf("server.api_key override = %q, want the --api-key flag value over KOPOS_API_KEY", got)
+		t.Fatalf("server.api_key override = %q, want the --api-key flag value over ROBOTICUS_API_KEY", got)
 	}
 	if got := overrides["server.bind"]; got != "10.0.0.7" {
-		t.Fatalf("server.bind override = %q, want the KOPOS_SERVER.BIND env value", got)
+		t.Fatalf("server.bind override = %q, want the ROBOTICUS_SERVER.BIND env value", got)
 	}
 
 	core.SetProcessConfigOverrides(overrides)

@@ -9,10 +9,10 @@ import (
 const (
 	defaultLinuxSysctlDropInDir = "/etc/sysctl.d"
 	defaultLinuxPstoreDir       = "/sys/fs/pstore"
-	linuxCrashCaptureDropInFile = "99-kopos-crash-capture.conf"
+	linuxCrashCaptureDropInFile = "99-roboticus-crash-capture.conf"
 )
 
-const linuxCrashCaptureDropInContent = `# Managed by kopos service install (KOP-70).
+const linuxCrashCaptureDropInContent = `# Managed by roboticus service install (KOP-70).
 # Converts kernel oops, soft lockups, and hung tasks into panics with a
 # bounded reboot delay so pstore/kdump can flush crash evidence before reboot.
 kernel.panic_on_oops = 1

@@ -67,7 +67,7 @@ func TestRecordToolExecution_FailureCarriesArgsAndReason(t *testing.T) {
 	(&Loop{}).recordToolExecution(ctx, ToolExecutionRecord{
 		ToolCallID: "call-1",
 		ToolName:   "write_file",
-		Input:      `{"path":"/Users/jon/.kopos/workspace/Desktop/RLDecode.go","content":"package main"}`,
+		Input:      `{"path":"/Users/jon/.roboticus/workspace/Desktop/RLDecode.go","content":"package main"}`,
 		Output:     "absolute paths must be in allowed_paths list",
 		Status:     "error",
 		DurationMs: 1,

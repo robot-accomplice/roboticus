@@ -29,13 +29,13 @@ func captureLog(t *testing.T) *bytes.Buffer {
 	return &buf
 }
 
-// KOPOS_MASTER_KEY opens the keystore that holds every credential of the instance. A bash command,
+// ROBOTICUS_MASTER_KEY opens the keystore that holds every credential of the instance. A bash command,
 // a plugin script or an MCP server that inherits it can print it, so the child environment is
 // built from an allowlist and the parent's environment is never copied whole (KOP-313).
 func TestChildEnv_KeepsOnlyTheAllowlist(t *testing.T) {
 	parent := []string{
 		"PATH=/usr/bin", "HOME=/h", "USER=u", "LANG=C", "TERM=xterm", "SHELL=/bin/sh", "TMPDIR=/t",
-		"KOPOS_MASTER_KEY=k", "KOPOS_CONFIG=/c", "OPENAI_API_KEY=x", "GITHUB_TOKEN=x",
+		"ROBOTICUS_MASTER_KEY=k", "ROBOTICUS_CONFIG=/c", "OPENAI_API_KEY=x", "GITHUB_TOKEN=x",
 		"AWS_SECRET_ACCESS_KEY=x", "DB_PASSWORD=x", "EDITOR=vim",
 	}
 	got := envNames(ChildEnv(parent, nil))
@@ -82,15 +82,15 @@ func TestChildEnv_PassthroughOverridesSecretPatternsAndIsLogged(t *testing.T) {
 	}
 }
 
-// KOPOS_* never passes, even when listed: KOPOS_MASTER_KEY decrypts the whole keystore, so no
+// ROBOTICUS_* never passes, even when listed: ROBOTICUS_MASTER_KEY decrypts the whole keystore, so no
 // configuration may hand it to a child. The refusal is logged so the operator sees why.
 func TestChildEnv_PassthroughNeverPassesKoposNames(t *testing.T) {
 	buf := captureLog(t)
-	got := ChildEnv([]string{"KOPOS_MASTER_KEY=k"}, []string{"KOPOS_MASTER_KEY"})
+	got := ChildEnv([]string{"ROBOTICUS_MASTER_KEY=k"}, []string{"ROBOTICUS_MASTER_KEY"})
 	if len(got) != 0 {
-		t.Fatalf("KOPOS_MASTER_KEY reached the child through passthrough: %v", got)
+		t.Fatalf("ROBOTICUS_MASTER_KEY reached the child through passthrough: %v", got)
 	}
-	if !strings.Contains(buf.String(), "KOPOS_MASTER_KEY") {
+	if !strings.Contains(buf.String(), "ROBOTICUS_MASTER_KEY") {
 		t.Errorf("the refused passthrough was not logged:\n%s", buf.String())
 	}
 }

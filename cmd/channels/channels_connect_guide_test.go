@@ -60,7 +60,7 @@ func setupIsolatedChannelConfig(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	testutil.SetHome(t, dir)
-	cfgPath := filepath.Join(dir, "kopos.toml")
+	cfgPath := filepath.Join(dir, "roboticus.toml")
 	cfg := core.DefaultConfig()
 	cfg.ProvidersFile = ""
 	cfg.Agent.Workspace = filepath.Join(dir, "workspace")
@@ -79,7 +79,7 @@ func setupIsolatedChannelConfig(t *testing.T) string {
 		core.SetConfigFilePathOverride(prev)
 		viper.Reset()
 	})
-	t.Setenv("KOPOS_CONFIG", cfgPath)
+	t.Setenv("ROBOTICUS_CONFIG", cfgPath)
 	return cfgPath
 }
 

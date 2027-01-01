@@ -7,7 +7,7 @@
 // fresh-state cold-start hang report ("first live pipeline turn
 // started, soak did not progress past the first scenario even after
 // extended wait"). With the watchdog in place, an operator running
-// `kopos serve` and watching the daemon's log output sees:
+// `roboticus serve` and watching the daemon's log output sees:
 //
 //   pipeline stage running longer than expected — possible
 //     cold-start latency or hang

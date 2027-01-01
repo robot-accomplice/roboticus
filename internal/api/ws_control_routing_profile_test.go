@@ -12,7 +12,7 @@ import (
 )
 
 // KOP-437: the dashboard's Apply sent the profile inside config.patch, so it landed in
-// kopos.toml where no router read it. routing.profile.set writes the DB profile the router
+// roboticus.toml where no router read it. routing.profile.set writes the DB profile the router
 // loads, applies it live, and the routing diagnostics the dashboard renders report it back.
 func TestRoutingProfileSetControl_PersistsAppliesAndReportsBack(t *testing.T) {
 	store := testutil.TempStore(t)

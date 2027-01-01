@@ -76,7 +76,7 @@ Otherwise, SOURCE is treated as a catalog name.`,
 
 		// Detect archive install (.tar.gz, .zip, .ic.zip).
 		if strings.HasSuffix(source, ".tar.gz") || strings.HasSuffix(source, ".zip") || strings.HasSuffix(source, ".ic.zip") {
-			tmpDir, err := os.MkdirTemp("", "kopos-plugin-*")
+			tmpDir, err := os.MkdirTemp("", "roboticus-plugin-*")
 			if err != nil {
 				return err
 			}
@@ -187,7 +187,7 @@ var pluginsUninstallCmd = &cobra.Command{
 		yes, _ := cmd.Flags().GetBool("yes")
 
 		// Remove the plugin directory. Runtime disable requires the future
-		// non-REST plugin-control seam; do not call the Kopos API here.
+		// non-REST plugin-control seam; do not call the Roboticus API here.
 		pluginDir := filepath.Join(core.ConfigDir(), "plugins", name)
 		if _, statErr := os.Stat(pluginDir); os.IsNotExist(statErr) {
 			fmt.Printf("Plugin directory %q does not exist; nothing to remove.\n", pluginDir)

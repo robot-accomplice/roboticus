@@ -6,7 +6,7 @@ import (
 	"roboticus/internal/agent/tools"
 )
 
-// KOP-391: approvals.spend_threshold and approvals.require_confirmation live in kopos.toml and
+// KOP-391: approvals.spend_threshold and approvals.require_confirmation live in roboticus.toml and
 // are enforced by ClassifyCall. Before, the same two settings lived in FIRMWARE.toml and nothing
 // read them, so an operator who set a spend limit got no gate at all.
 

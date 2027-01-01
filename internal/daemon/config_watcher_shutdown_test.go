@@ -65,7 +65,7 @@ func writeWatchedConfig(t *testing.T, path, name string) {
 // forgetting to call it, which a core-package test cannot see.
 func TestStopBackgroundWork_DrainsTheConfigWatcher(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "kopos.toml")
+	cfgPath := filepath.Join(dir, "roboticus.toml")
 	writeWatchedConfig(t, cfgPath, "test-agent")
 
 	watcher := core.NewConfigWatcher(cfgPath, events.NewHub())

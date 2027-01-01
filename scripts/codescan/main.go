@@ -2,7 +2,7 @@
 // naming patterns, deprecated function usage, and TODO/FIXME/HACK annotation
 // counts across the Go source tree.
 //
-// It was formerly `kopos mechanic defrag --mode=code`. It is a build/CI
+// It was formerly `roboticus mechanic defrag --mode=code`. It is a build/CI
 // tool, not a runtime agent command, so it lives under scripts/ and is run with:
 //
 //	go run ./scripts/codescan

@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// writeMacOSSpeechFake writes a POSIX helper script standing in for kopos-speech.
+// writeMacOSSpeechFake writes a POSIX helper script standing in for roboticus-speech.
 // It is invoked exactly as the transcriber invokes the real helper
 // (transcribe --locale <bcp47> <audiofile>) and prints canned output so the Go
 // backend's parsing, on-device enforcement, and failure classification can be
@@ -18,7 +18,7 @@ import (
 func writeMacOSSpeechFake(t *testing.T, body string) string {
 	t.Helper()
 	dir := t.TempDir()
-	return writeExecutable(t, filepath.Join(dir, "kopos-speech-fake"), body)
+	return writeExecutable(t, filepath.Join(dir, "roboticus-speech-fake"), body)
 }
 
 func TestMacOSSpeechTranscribe_SuccessHonestAttribution(t *testing.T) {
@@ -47,14 +47,14 @@ printf '%s\n' '{"text":"hello from on-device","engine":"macos-speech","recognize
 		t.Fatalf("backend = %q, want %q", result.Backend, BackendMacOSSpeech)
 	}
 	// Requirement 9: the attribution names Apple's on-device recognizer and the locale
-	// truthfully, not a fabricated Kopos model id.
+	// truthfully, not a fabricated Roboticus model id.
 	for _, want := range []string{"SFSpeechRecognizer", "on-device", "en-US"} {
 		if !strings.Contains(result.Model, want) {
 			t.Fatalf("model attribution %q does not name %q", result.Model, want)
 		}
 	}
-	if strings.Contains(strings.ToLower(result.Model), "kopos") {
-		t.Fatalf("model attribution %q must not imply a Kopos model", result.Model)
+	if strings.Contains(strings.ToLower(result.Model), "roboticus") {
+		t.Fatalf("model attribution %q must not imply a Roboticus model", result.Model)
 	}
 	if result.Language != "en-US" {
 		t.Fatalf("language = %q, want the recognized locale", result.Language)
@@ -169,7 +169,7 @@ sleep 30
 }
 
 func TestResolveMacOSSpeechExecutable_RejectsMissingConfiguredPath(t *testing.T) {
-	_, err := ResolveMacOSSpeechExecutable("/definitely/not/kopos-speech")
+	_, err := ResolveMacOSSpeechExecutable("/definitely/not/roboticus-speech")
 	if err == nil {
 		t.Fatal("expected missing configured path to fail")
 	}
@@ -203,7 +203,7 @@ func TestMacOSSpeechOnDeviceRefusal_RefusesOffDevice(t *testing.T) {
 
 // TestMacOSSpeechAttribution_NamesRecognizerAndLocale is the OutputNamesEngineAndModel contract
 // witness, run on every platform (attribution is pure). The model field must name Apple's on-device
-// recognizer and the locale truthfully and must never imply a Kopos model id. Pointing the
+// recognizer and the locale truthfully and must never imply a Roboticus model id. Pointing the
 // attribution at a fabricated model reddens this test.
 func TestMacOSSpeechAttribution_NamesRecognizerAndLocale(t *testing.T) {
 	got := macOSSpeechAttribution(macOSSpeechResult{Recognizer: "SFSpeechRecognizer"}, "fr-FR")
@@ -212,7 +212,7 @@ func TestMacOSSpeechAttribution_NamesRecognizerAndLocale(t *testing.T) {
 			t.Fatalf("attribution %q does not name %q", got, want)
 		}
 	}
-	if strings.Contains(strings.ToLower(got), "kopos") {
-		t.Fatalf("attribution %q must not imply a Kopos model", got)
+	if strings.Contains(strings.ToLower(got), "roboticus") {
+		t.Fatalf("attribution %q must not imply a Roboticus model", got)
 	}
 }

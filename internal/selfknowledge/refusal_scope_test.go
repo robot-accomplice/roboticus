@@ -11,7 +11,7 @@ import "testing"
 func TestIsRefusal_DoesNotFireOnPhrasesInsideASubstantiveAnswer(t *testing.T) {
 	cases := map[string]string{
 		"database.path": "The configuration setting `database.path` specifies the file path to the SQLite " +
-			"database used by Kopos for persistent storage.\n\n- **Purpose**: It defines where the SQLite " +
+			"database used by Roboticus for persistent storage.\n\n- **Purpose**: It defines where the SQLite " +
 			"database file is located, which stores critical data such as agent recall, cron jobs, session " +
 			"messages, and behavioral soak evidence. The database is automatically created if it does not exist.",
 		"backups.max_count": "The configuration setting `backups.max_count` specifies the maximum number of " +

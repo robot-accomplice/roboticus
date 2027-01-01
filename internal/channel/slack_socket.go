@@ -1,5 +1,5 @@
 // Slack Socket Mode client. Socket Mode is an outbound WebSocket that the adapter opens to
-// Slack, so Kopos needs no public HTTP endpoint and binds no port for Slack.
+// Slack, so Roboticus needs no public HTTP endpoint and binds no port for Slack.
 // Handles: apps.connections.open, hello, events_api with ACK, disconnect, reconnect with backoff.
 
 package channel

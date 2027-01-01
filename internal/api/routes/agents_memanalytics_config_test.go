@@ -168,12 +168,12 @@ func TestGetConfigRaw_Success(t *testing.T) {
 	tmp := t.TempDir()
 	testutil.SetHome(t, tmp)
 
-	configDir := filepath.Join(tmp, ".kopos")
+	configDir := filepath.Join(tmp, ".roboticus")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	content := "[server]\nport = 9090\n"
-	if err := os.WriteFile(filepath.Join(configDir, "kopos.toml"), []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(configDir, "roboticus.toml"), []byte(content), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 
@@ -211,7 +211,7 @@ func TestUpdateConfigRaw_Success(t *testing.T) {
 	tmp := t.TempDir()
 	testutil.SetHome(t, tmp)
 
-	configDir := filepath.Join(tmp, ".kopos")
+	configDir := filepath.Join(tmp, ".roboticus")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
@@ -231,7 +231,7 @@ func TestUpdateConfigRaw_Success(t *testing.T) {
 	}
 
 	// Verify file was written.
-	data, err := os.ReadFile(filepath.Join(configDir, "kopos.toml"))
+	data, err := os.ReadFile(filepath.Join(configDir, "roboticus.toml"))
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -250,7 +250,7 @@ func TestUpdateConfigRaw_SecurityChangeIsRefusedOnTheExternalAPI(t *testing.T) {
 	for _, confirm := range []string{"", "true"} {
 		req := httptest.NewRequest("PUT", "/api/config/raw", strings.NewReader(newContent))
 		if confirm != "" {
-			req.Header.Set("X-Kopos-Confirm-Unsafe", confirm)
+			req.Header.Set("X-Roboticus-Confirm-Unsafe", confirm)
 		}
 		rec := httptest.NewRecorder()
 		UpdateConfigRaw().ServeHTTP(rec, req)
@@ -267,7 +267,7 @@ func TestUpdateConfigRaw_AgencyAuthorityMutationRejected(t *testing.T) {
 	newContent := "[agency]\nenabled = true\nagency_level = \"aggressive\"\nautonomy_level = \"never_ask_not_recommended\"\n"
 	handler := UpdateConfigRaw()
 	req := httptest.NewRequest("PUT", "/api/config/raw", strings.NewReader(newContent))
-	req.Header.Set("X-Kopos-Confirm-Unsafe", "true")
+	req.Header.Set("X-Roboticus-Confirm-Unsafe", "true")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -300,7 +300,7 @@ func TestUpdateConfigRaw_EmptyBody(t *testing.T) {
 func TestUpdateConfigRaw_CreatesDir(t *testing.T) {
 	tmp := t.TempDir()
 	testutil.SetHome(t, tmp)
-	// core.WriteConfigRaw now creates .kopos dir automatically.
+	// core.WriteConfigRaw now creates .roboticus dir automatically.
 
 	handler := UpdateConfigRaw()
 	req := httptest.NewRequest("PUT", "/api/config/raw", strings.NewReader("[server]\nport=1\n"))

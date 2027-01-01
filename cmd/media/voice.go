@@ -18,13 +18,13 @@ import (
 
 const (
 	defaultVoiceProofTimeout = 2 * time.Minute
-	defaultVoiceOutputFile   = "kopos-voice-output.wav"
+	defaultVoiceOutputFile   = "roboticus-voice-output.wav"
 )
 
 var voiceCmd = &cobra.Command{
 	Use:   "voice",
 	Short: "Exercise runtime-owned speech services",
-	Long:  "Exercise Kopos speech services through the central runtime voice package. These commands do not call the HTTP API or channel connectors.",
+	Long:  "Exercise Roboticus speech services through the central runtime voice package. These commands do not call the HTTP API or channel connectors.",
 }
 
 var voiceTranscribeCmd = &cobra.Command{
@@ -266,7 +266,7 @@ func init() {
 	voiceRecordCmd.Flags().String("input-device", "", "microphone device identifier; for ffmpeg AVFoundation use values like none:3")
 	voiceRecordCmd.Flags().String("ffmpeg-bin", "", "ffmpeg executable path")
 	voiceRecordCmd.Flags().Float64("seconds", 6, "recording duration in seconds")
-	voiceRecordCmd.Flags().String("out", "kopos-voice-input.wav", "recorded audio output path")
+	voiceRecordCmd.Flags().String("out", "roboticus-voice-input.wav", "recorded audio output path")
 
 	voiceConverseCmd.Flags().Bool("enable-for-drill", false, "temporarily enable voice for this manual proof command")
 	voiceConverseCmd.Flags().String("stt-backend", voice.BackendWhisperCPP, "STT backend")
@@ -315,7 +315,7 @@ func voiceAudioForConverse(cmd *cobra.Command, args []string, vcfg voice.Config)
 		DeviceID: deviceID,
 		Duration: time.Duration(seconds * float64(time.Second)),
 		Format:   voice.AudioWav,
-		Filename: "kopos-voice-input.wav",
+		Filename: "roboticus-voice-input.wav",
 	})
 	if err != nil {
 		return "", nil, "", err

@@ -1,4 +1,4 @@
-// Command memscale grows a COPY of a Kopos store with synthetic episodic memories, for the scale
+// Command memscale grows a COPY of a Roboticus store with synthetic episodic memories, for the scale
 // test of the memory search bake-off (docs/decisions/2026-12-09-memory-search.md, criterion
 // "Scale path"). It answers one question: at what corpus size does exact vector search (C3, C4)
 // get too slow, so that an index or another store (C5, C8, C9, C10) is needed.
@@ -17,7 +17,7 @@
 // Row i is made from its own seed, so growing a store from 10x to 100x gives the same rows as
 // building 100x at once. Run it only on a copy: it writes to the store.
 //
-//	go run ./scripts/memscale -db ~/.kopos/eval/scale/state.db -total 31400 -cases '~/.kopos/eval/recall-cases*.json'
+//	go run ./scripts/memscale -db ~/.roboticus/eval/scale/state.db -total 31400 -cases '~/.roboticus/eval/recall-cases*.json'
 package main
 
 import (
@@ -64,7 +64,7 @@ func main() {
 	if *dbPath == "" || *total <= 0 {
 		fail(fmt.Errorf("-db and -total are required"))
 	}
-	if strings.Contains(*dbPath, string(filepath.Separator)+".kopos"+string(filepath.Separator)+"state.db") {
+	if strings.Contains(*dbPath, string(filepath.Separator)+".roboticus"+string(filepath.Separator)+"state.db") {
 		fail(fmt.Errorf("refusing to write to what looks like a live store: %s", *dbPath))
 	}
 	ctx := context.Background()

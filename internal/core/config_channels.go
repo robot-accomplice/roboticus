@@ -386,7 +386,7 @@ type VoiceRuntimeConfig struct {
 	WhisperPath string `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
 	// WhisperModelPath is whisper model file.
 	WhisperModelPath string `json:"whisper_model_path,omitempty" toml:"whisper_model_path" mapstructure:"whisper_model_path"`
-	// WhisperSidecarEnable turns on the kopos-managed whisper.cpp sidecar
+	// WhisperSidecarEnable turns on the roboticus-managed whisper.cpp sidecar
 	// transcriber, provisioned from the pinned spec in the whisper_sidecar_* fields
 	// below. This is a separate seam from WhisperPath/WhisperModelPath, which point at
 	// an operator-supplied binary and model instead. When on, the sidecar IS the
@@ -418,7 +418,7 @@ type VoiceRuntimeConfig struct {
 	// in every transcript it produces, for forensic traceability.
 	WhisperSidecarModelName string `json:"whisper_sidecar_model_name,omitempty" toml:"whisper_sidecar_model_name" mapstructure:"whisper_sidecar_model_name"`
 	// WhisperSidecarExtraArgs appends additional raw CLI arguments to the bundled
-	// whisper-server invocation after Kopos's derived flags (for example ["--threads", "4"]
+	// whisper-server invocation after Roboticus's derived flags (for example ["--threads", "4"]
 	// or ["--language", "en"]). Empty by default.
 	WhisperSidecarExtraArgs []string `json:"whisper_sidecar_extra_args,omitempty" toml:"whisper_sidecar_extra_args" mapstructure:"whisper_sidecar_extra_args"`
 	// FFmpegPath is ffmpeg binary.

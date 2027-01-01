@@ -74,7 +74,7 @@ func TestConfigParser_ParseBytes_CustomValidator(t *testing.T) {
 	assert.True(t, called)
 
 	// Invalid according to custom validator. The name must be blanked EXPLICITLY:
-	// DefaultConfig seeds Agent.Name with "kopos", so empty input parses to a
+	// DefaultConfig seeds Agent.Name with "roboticus", so empty input parses to a
 	// config the validator accepts and the case would assert nothing.
 	called = false
 	result2 := p.ParseBytes([]byte(`agent.name = ""`), "test")
@@ -101,7 +101,7 @@ func TestConfigParser_ParseFile_NotFound(t *testing.T) {
 // normalized, and the result carries the content hash.
 func TestConfigParser_ParseFile_Success(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "kopos.toml")
+	path := filepath.Join(dir, "roboticus.toml")
 	require.NoError(t, os.WriteFile(path, []byte(`
 agent.name = "file-agent"
 agent.id = "test-id"
@@ -267,7 +267,7 @@ agent.id = "test-id"
 // for deterministic content-based change detection.
 func TestConfigParser_ParseFile_HashUnchanged(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "kopos.toml")
+	path := filepath.Join(dir, "roboticus.toml")
 	content := []byte("agent.name = \"hash-test\"\nagent.id = \"hash-id\"\n")
 	require.NoError(t, os.WriteFile(path, content, 0o644))
 
@@ -282,7 +282,7 @@ func TestConfigParser_ParseFile_HashUnchanged(t *testing.T) {
 // different hashes.
 func TestConfigParser_ParseFile_HashChanges(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "kopos.toml")
+	path := filepath.Join(dir, "roboticus.toml")
 
 	p := NewConfigParser(nil, nil)
 

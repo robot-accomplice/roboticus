@@ -208,7 +208,7 @@ func TestIsRefusal_RecognisesAnAnswerThatDeclinesToIdentifyTheSetting(t *testing
 		}
 	}
 	for _, answer := range []string{
-		"agent.name is the agent's display name, a string defaulting to kopos.",
+		"agent.name is the agent's display name, a string defaulting to roboticus.",
 		"Bounds how many ReAct turns one autonomous run may take; 0 means auto.",
 	} {
 		if IsRefusal(answer) {

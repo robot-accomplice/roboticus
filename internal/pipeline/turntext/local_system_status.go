@@ -10,7 +10,7 @@ var localSystemStatusTargets = []string{
 	"connector",
 	"connectors",
 	"daemon",
-	"kopos",
+	"roboticus",
 	"config",
 	"configuration",
 	"plugin",
@@ -40,7 +40,7 @@ var localSystemStatusCues = []string{
 }
 
 // LooksLikeLocalSystemStatusTurn reports whether a lowercase prompt asks about
-// kopos's own local runtime/integration state (channels, integrations, health,
+// roboticus's own local runtime/integration state (channels, integrations, health,
 // config, providers, daemon) rather than live public web information (#237).
 // Prompts containing an explicit external URL return false.
 func LooksLikeLocalSystemStatusTurn(lower string) bool {

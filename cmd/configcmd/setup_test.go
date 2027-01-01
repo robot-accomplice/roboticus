@@ -106,7 +106,7 @@ func TestSetupConfig_LocalChatHostEnabledRoundTrips(t *testing.T) {
 	// A representative selection (what SelectChatModel returns for a 16GB machine).
 	choice := llm.SelectChatModel(16 * llm.GiB).GGUF
 	content := buildConfigTOML("Bot", "ollama", "") + localChatHostTOML(&choice)
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestSetupConfig_LocalChatHostDeclined(t *testing.T) {
 	if strings.Contains(content, "local_chat_host") {
 		t.Errorf("declined suggestion must not write a local_chat_host block:\n%s", content)
 	}
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -225,11 +225,11 @@ func TestBuildConfigTOML_Bundled(t *testing.T) {
 	}
 }
 
-// KOP-390: `kopos setup personality --check` reports misplaced/unknown keys with file, table, and
+// KOP-390: `roboticus setup personality --check` reports misplaced/unknown keys with file, table, and
 // key and exits non-zero; clean personality files exit zero.
 func TestSetupPersonalityCheck_ReportsMisplacedKeysAndExitsNonZero(t *testing.T) {
 	home := t.TempDir()
-	ws := filepath.Join(home, ".kopos", "workspace")
+	ws := filepath.Join(home, ".roboticus", "workspace")
 	if err := os.MkdirAll(ws, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestSetupPersonalityCheck_ReportsMisplacedKeysAndExitsNonZero(t *testing.T)
 		t.Fatal(err)
 	}
 	testutil.SetHome(t, home)
-	t.Setenv("KOPOS_HOME", filepath.Join(home, ".kopos"))
+	t.Setenv("ROBOTICUS_HOME", filepath.Join(home, ".roboticus"))
 
 	var outBuf, errBuf strings.Builder
 	setupPersonalityCmd.SetOut(&outBuf)

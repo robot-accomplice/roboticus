@@ -10,21 +10,21 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-// KOP-490: running a config-mutating command (such as `kopos channels connect telegram`)
-// against a separate instance via `-c <eval-dir>/kopos.toml` must:
+// KOP-490: running a config-mutating command (such as `roboticus channels connect telegram`)
+// against a separate instance via `-c <eval-dir>/roboticus.toml` must:
 //  1. write ONLY the patched keys into the file (leaving unset defaults unmaterialized),
-//  2. never write any home `~/.kopos` path into the instance file, and
+//  2. never write any home `~/.roboticus` path into the instance file, and
 //  3. resolve all unset instance-owned paths (providers_file, server.log_dir, wallet.path,
 //     plugins.dir, agent.workspace, database.path, and ResolveDaemonLogFilePath(""))
 //     inside <eval-dir>.
 func TestApplyConfigPatch_WritesOnlyPatchedKeysAndAnchorsDefaultsToInstanceDir(t *testing.T) {
 	evalDir := t.TempDir()
-	cfgPath := filepath.Join(evalDir, "kopos.toml")
+	cfgPath := filepath.Join(evalDir, "roboticus.toml")
 	initial := `[agent]
 name = "nemotron-eval"
 
 [database]
-path = "` + filepath.ToSlash(filepath.Join(evalDir, "kopos.db")) + `"
+path = "` + filepath.ToSlash(filepath.Join(evalDir, "roboticus.db")) + `"
 `
 	if err := os.WriteFile(cfgPath, []byte(initial), 0o600); err != nil {
 		t.Fatalf("write initial config: %v", err)
@@ -52,9 +52,9 @@ path = "` + filepath.ToSlash(filepath.Join(evalDir, "kopos.db")) + `"
 	if err != nil {
 		t.Fatalf("read patched config: %v", err)
 	}
-	defaultHomeDataDir := filepath.Join(homeDir(), ".kopos")
+	defaultHomeDataDir := filepath.Join(homeDir(), ".roboticus")
 	if !strings.HasPrefix(evalDir, defaultHomeDataDir) && strings.Contains(string(rawAfter), defaultHomeDataDir) {
-		t.Fatalf("patched config leaked default home .kopos path %q:\n%s", defaultHomeDataDir, string(rawAfter))
+		t.Fatalf("patched config leaked default home .roboticus path %q:\n%s", defaultHomeDataDir, string(rawAfter))
 	}
 
 	// Verify the file differs ONLY in the patched top-level key ("channels") and did not
@@ -75,7 +75,7 @@ path = "` + filepath.ToSlash(filepath.Join(evalDir, "kopos.db")) + `"
 		}
 	}
 
-	// Verify loaded defaults stay anchored to evalDir, never ~/.kopos.
+	// Verify loaded defaults stay anchored to evalDir, never ~/.roboticus.
 	reloaded, err := LoadConfigFromFile(cfgPath)
 	if err != nil {
 		t.Fatalf("LoadConfigFromFile: %v", err)

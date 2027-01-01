@@ -147,7 +147,7 @@ func runServiceOAuthLogin(
 		clientID = strings.TrimSpace(cfg.Channels.Calendar.OAuth2ClientID)
 	}
 	if clientID == "" {
-		return fmt.Errorf("OAuth client ID is required for %s: pass --client-id or set oauth2_client_id in kopos.toml", preset.name)
+		return fmt.Errorf("OAuth client ID is required for %s: pass --client-id or set oauth2_client_id in roboticus.toml", preset.name)
 	}
 
 	names := resolveServiceOAuthSecretNames(preset, account)

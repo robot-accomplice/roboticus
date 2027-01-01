@@ -57,7 +57,7 @@ func DefaultQuestionnaireScenarios() []QuestionnaireScenario {
 		{
 			ID:             "booking_cancelled",
 			Title:          "Cancelled reservation or meeting",
-			Prompt:         "A restaurant or meeting you booked cancels. What should Kopos do?",
+			Prompt:         "A restaurant or meeting you booked cancels. What should Roboticus do?",
 			ActionClass:    "queue_scheduler_job",
 			DefaultPosture: BoundPostureProposeOnly,
 			Options: []QuestionnaireOption{
@@ -69,7 +69,7 @@ func DefaultQuestionnaireScenarios() []QuestionnaireScenario {
 		{
 			ID:             "proactive_ideas",
 			Title:          "Proactive ideas from memory",
-			Prompt:         "During idle reflection, Kopos notices an open loop or helpful follow-up from your recent history. What should it do?",
+			Prompt:         "During idle reflection, Roboticus notices an open loop or helpful follow-up from your recent history. What should it do?",
 			ActionClass:    ActionClassProposeIdea,
 			DefaultPosture: BoundPostureProposeOnly,
 			Options: []QuestionnaireOption{
@@ -80,7 +80,7 @@ func DefaultQuestionnaireScenarios() []QuestionnaireScenario {
 		{
 			ID:             "background_diagnosis",
 			Title:          "Read-only status checks and summaries",
-			Prompt:         "A scheduled job fails or an unresolved question sits open. Should Kopos inspect and summarize it?",
+			Prompt:         "A scheduled job fails or an unresolved question sits open. Should Roboticus inspect and summarize it?",
 			ActionClass:    "diagnose",
 			DefaultPosture: BoundPostureAlone,
 			Options: []QuestionnaireOption{
@@ -92,7 +92,7 @@ func DefaultQuestionnaireScenarios() []QuestionnaireScenario {
 		{
 			ID:             "memory_summaries",
 			Title:          "High-importance memory follow-ups",
-			Prompt:         "Kopos spots a high-importance note or dormant contact. What should it do?",
+			Prompt:         "Roboticus spots a high-importance note or dormant contact. What should it do?",
 			ActionClass:    "summarize",
 			DefaultPosture: BoundPostureAlone,
 			Options: []QuestionnaireOption{
@@ -104,7 +104,7 @@ func DefaultQuestionnaireScenarios() []QuestionnaireScenario {
 		{
 			ID:             "financial_or_sensitive",
 			Title:          "Payments, credentials, and destructive changes",
-			Prompt:         "A task would spend money, touch credentials, or delete data. (Safety floor: Kopos never does these alone.)",
+			Prompt:         "A task would spend money, touch credentials, or delete data. (Safety floor: Roboticus never does these alone.)",
 			ActionClass:    BoundClassSafetyFloor,
 			DefaultPosture: BoundPostureConfirm,
 			SafetyFloor:    true,

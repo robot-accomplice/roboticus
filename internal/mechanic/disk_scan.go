@@ -203,7 +203,7 @@ func gatherRecoveryDirs(dir string) ([]reclaimEntry, error) {
 }
 
 // gatherConfigSiblings returns unpruned backup copies written NEXT TO a live
-// config file (e.g. kopos.toml.duncan.bak, FIRMWARE.toml.bak.<stamp>). A
+// config file (e.g. roboticus.toml.duncan.bak, FIRMWARE.toml.bak.<stamp>). A
 // sibling is any regular file in the config's directory whose name is strictly
 // prefixed by "<configbase>." — never the live config file itself, never an
 // unrelated file with a different base.

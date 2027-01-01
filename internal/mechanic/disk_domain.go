@@ -79,7 +79,7 @@ type diskDomain struct {
 }
 
 // newDiskDomain resolves every managed path + retention count from the effective
-// config. configPath is the live kopos.toml; FIRMWARE.toml siblings in the
+// config. configPath is the live roboticus.toml; FIRMWARE.toml siblings in the
 // agent workspace are swept too when a workspace is configured.
 func newDiskDomain(cfg *core.Config, configPath string) diskDomain {
 	var configPaths []string
@@ -191,7 +191,7 @@ func diskKey(path string) string { return "disk:" + path }
 func (d diskDomain) classes() ([]reclaimClass, []SkippedProfile, error) {
 	// REFUSE to plan any reclaim for an instance the config did not NAME. Every
 	// class below deletes from d.instanceDir, and InstanceDir falls back to the
-	// operator's live ~/.kopos when a config carries no database path. A unit
+	// operator's live ~/.roboticus when a config carries no database path. A unit
 	// test passing an empty &Config{} therefore pointed the whole reclaim at
 	// production and removed 9 GB of model weights. The tier gate, the consent
 	// gate and the referenced-weight guard all behaved correctly; they were aimed

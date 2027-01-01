@@ -14,7 +14,7 @@ import (
 )
 
 // TestSmoke_RealDaemonBinaryStartsAndServesHealth verifies KOP-446:
-// compiles the real kopos binary, launches `kopos serve` against an isolated
+// compiles the real roboticus binary, launches `roboticus serve` against an isolated
 // temp home and free loopback port, and verifies it serves GET /health.
 func TestSmoke_RealDaemonBinaryStartsAndServesHealth(t *testing.T) {
 	if testing.Short() {
@@ -22,10 +22,10 @@ func TestSmoke_RealDaemonBinaryStartsAndServesHealth(t *testing.T) {
 	}
 
 	tmp := t.TempDir()
-	binPath := filepath.Join(tmp, "kopos")
+	binPath := filepath.Join(tmp, "roboticus")
 	build := exec.Command("go", "build", "-o", binPath, ".")
 	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build kopos binary: %v\n%s", err, string(out))
+		t.Fatalf("build roboticus binary: %v\n%s", err, string(out))
 	}
 
 	// Reserve a free loopback port and close the listener before launching serve.
@@ -36,7 +36,7 @@ func TestSmoke_RealDaemonBinaryStartsAndServesHealth(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 	_ = ln.Close()
 
-	cfgPath := filepath.Join(tmp, "kopos.toml")
+	cfgPath := filepath.Join(tmp, "roboticus.toml")
 	cfgBody := fmt.Sprintf(`[server]
 bind = "127.0.0.1"
 port = %d
@@ -60,7 +60,7 @@ maintenance_interval_seconds = 0
 	cmd := exec.CommandContext(ctx, binPath, "serve", "--config", cfgPath)
 	cmd.Env = append(os.Environ(),
 		"HOME="+tmp,
-		"KOPOS_HOME="+tmp,
+		"ROBOTICUS_HOME="+tmp,
 	)
 	logPath := filepath.Join(tmp, "daemon.log")
 	logFile, err := os.Create(logPath)
@@ -74,7 +74,7 @@ maintenance_interval_seconds = 0
 	if err := cmd.Start(); err != nil {
 		cancel()
 		_ = logFile.Close()
-		t.Fatalf("start kopos serve: %v", err)
+		t.Fatalf("start roboticus serve: %v", err)
 	}
 	t.Cleanup(func() {
 		cancel()

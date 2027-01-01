@@ -125,7 +125,7 @@ func A2APeerStatus(deps A2ATeamingDeps) http.HandlerFunc {
 			return
 		}
 		cfg := deps.currentConfig()
-		agentName := "Kopos"
+		agentName := "Roboticus"
 		primaryModel := ""
 		if cfg != nil {
 			if strings.TrimSpace(cfg.Agent.Name) != "" {
@@ -190,7 +190,7 @@ func A2APeerDelegate(deps A2ATeamingDeps) http.HandlerFunc {
 		}
 
 		cfg := deps.currentConfig()
-		agentName := "Kopos"
+		agentName := "Roboticus"
 		agentID := "default"
 		if cfg != nil {
 			if strings.TrimSpace(cfg.Agent.Name) != "" {
@@ -294,7 +294,7 @@ func A2APeerMemoryQuery(deps A2ATeamingDeps) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		agentName := "Kopos"
+		agentName := "Roboticus"
 		if cfg := deps.currentConfig(); cfg != nil && strings.TrimSpace(cfg.Agent.Name) != "" {
 			agentName = cfg.Agent.Name
 		}

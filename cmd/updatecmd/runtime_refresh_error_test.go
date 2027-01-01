@@ -23,7 +23,7 @@ func TestRuntimeRefreshError_LoudOnBrokenEmbedderArtifact(t *testing.T) {
 	// Mirrors the production failure: a present, checksum-valid archive that the
 	// extractor could not unpack (the dylib symlink it rejected).
 	cause := errors.New(`unsupported voice runtime archive entry "./bin/libggml-cpu.0.dylib"`)
-	embErr := fmt.Errorf("extract kopos-embedder: %w", brokenRuntimeArtifact(cause))
+	embErr := fmt.Errorf("extract roboticus-embedder: %w", brokenRuntimeArtifact(cause))
 
 	err := runtimeRefreshError(nil, embErr, nil, nil)
 	if err == nil {
@@ -93,7 +93,7 @@ func TestRuntimeRefreshError_QuietOnAbsentWhisperAndSpeech(t *testing.T) {
 func TestRuntimeRefreshError_QuietOnAbsentAsset(t *testing.T) {
 	// An asset simply not published for this platform/release is the resilient
 	// default-mode case: warn, don't fail the whole upgrade.
-	absent := fmt.Errorf(`release v9 missing required asset %q`, "kopos-embedder-9-darwin-arm64.tar.gz")
+	absent := fmt.Errorf(`release v9 missing required asset %q`, "roboticus-embedder-9-darwin-arm64.tar.gz")
 	if err := runtimeRefreshError(nil, absent, nil, nil); err != nil {
 		t.Fatalf("an absent/transient asset must NOT fail the upgrade, got %v", err)
 	}

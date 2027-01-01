@@ -27,7 +27,7 @@ func CatalogGGUFByRepoFile(repo, file string) (GGUFSpec, bool) {
 }
 
 // The local-chat-model catalog backs a HARDWARE-AWARE suggestion: rather than
-// pinning one arbitrary default, `kopos setup` detects the machine's RAM and
+// pinning one arbitrary default, `roboticus setup` detects the machine's RAM and
 // suggests the largest catalog model that comfortably fits. Every entry is a real
 // SHA-pinned GGUF (immutable commit revision + Git-LFS content SHA256, resolved
 // from the HF API and validated against the same method that reproduces the

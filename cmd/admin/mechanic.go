@@ -399,7 +399,7 @@ func repairToolchainHelpersWithDeps(
 		Name:             mechanicCheckGoshScriptingEngine,
 		Status:           mechanicStatusNeedsManualAction,
 		Detail:           "gosh install completed but its location could not be resolved from `go env`",
-		SuggestedCommand: "add $(go env GOPATH)/bin to PATH, then rerun kopos mechanic --repair",
+		SuggestedCommand: "add $(go env GOPATH)/bin to PATH, then rerun roboticus mechanic --repair",
 	})
 	return actions
 }

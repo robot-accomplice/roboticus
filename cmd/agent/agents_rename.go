@@ -17,14 +17,14 @@ import (
 
 var agentsRenameCmd = &cobra.Command{
 	Use:   "rename <new-name>",
-	Short: "Rename the agent across kopos.toml and workspace personality files",
+	Short: "Rename the agent across roboticus.toml and workspace personality files",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return renameAgent(commandContext(cmd), args[0], cmd.OutOrStdout())
 	},
 }
 
-// renameAgent updates agent.name in kopos.toml, updates [identity] name in
+// renameAgent updates agent.name in roboticus.toml, updates [identity] name in
 // OS.toml, and replaces occurrences of the previous agent name across all four
 // workspace personality files (OS.toml, FIRMWARE.toml, OPERATOR.toml,
 // DIRECTIVES.toml) (KOP-389).

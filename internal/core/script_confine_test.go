@@ -61,7 +61,7 @@ func TestConfineScriptsDefaultsOn(t *testing.T) {
 	}
 	load := func(body string) Config {
 		t.Helper()
-		path := filepath.Join(t.TempDir(), "kopos.toml")
+		path := filepath.Join(t.TempDir(), "roboticus.toml")
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +80,7 @@ func TestConfineScriptsDefaultsOn(t *testing.T) {
 }
 
 // The writable roots a script gets are the operator's script workspace and allowed paths,
-// never the instance dir: that holds state.db, kopos.toml and the keystore.
+// never the instance dir: that holds state.db, roboticus.toml and the keystore.
 func TestScriptWritableRootsAreOperatorChosen(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Skills.WorkspaceDir = "/scratch/scripts"

@@ -26,8 +26,8 @@ var setupCmd = &cobra.Command{
 		scanner := bufio.NewScanner(os.Stdin)
 
 		// 1. Agent name.
-		fmt.Print("Agent name [Kopos]: ")
-		agentName := "Kopos"
+		fmt.Print("Agent name [Roboticus]: ")
+		agentName := "Roboticus"
 		if scanner.Scan() {
 			if v := strings.TrimSpace(scanner.Text()); v != "" {
 				agentName = v
@@ -82,7 +82,7 @@ var setupCmd = &cobra.Command{
 			return fmt.Errorf("failed to create config dir: %w", err)
 		}
 
-		configPath := filepath.Join(configDir, "kopos.toml")
+		configPath := filepath.Join(configDir, "roboticus.toml")
 		content := buildConfigTOML(agentName, provider, apiKey) + localChatHostTOML(chatChoice) + approvalsTOML
 
 		if err := confirmConfigReplacement(scanner, configPath, setupForce, cmdutil.StdinIsInteractive()); err != nil {
@@ -346,13 +346,13 @@ func confirmConfigReplacement(scanner *bufio.Scanner, path string, force, intera
 	}
 	if !interactive {
 		return fmt.Errorf("a config already exists at %s (%d bytes) and setup would replace it.\n"+
-			"Re-run with --force to replace it (a backup is saved first), or use `kopos config set <key> <value>` to change individual settings",
+			"Re-run with --force to replace it (a backup is saved first), or use `roboticus config set <key> <value>` to change individual settings",
 			path, info.Size())
 	}
 
 	fmt.Printf("\nA config already exists at %s (%d bytes).\n", path, info.Size())
 	fmt.Println("setup writes a fresh config, so your current settings would be REPLACED (a backup is saved first).")
-	fmt.Println("To change individual settings instead, answer N and use: kopos config set <key> <value>")
+	fmt.Println("To change individual settings instead, answer N and use: roboticus config set <key> <value>")
 	fmt.Print("Replace it? [y/N]: ")
 	if !scanner.Scan() {
 		return fmt.Errorf("setup cancelled: existing config %s left unchanged", path)

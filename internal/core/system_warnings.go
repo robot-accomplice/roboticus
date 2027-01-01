@@ -5,7 +5,7 @@
 //   * No config file was loaded — the daemon is running on built-in
 //     defaults, which usually means the wrong DB and wrong agent
 //     identity. Pre-v1.0.6 this happened silently and produced the
-//     rogue ambient `~/.kopos/kopos.db` from the v1.0.5
+//     rogue ambient `~/.roboticus/roboticus.db` from the v1.0.5
 //     incident triage.
 //   * The database file was just CREATED by sql.Open's lazy
 //     materialization at a default path — strong signal that
@@ -16,7 +16,7 @@
 // The warnings are surfaced in three places:
 //
 //   1. Boot-time CLI output (via internal/daemon/banner.go's
-//      bootStepWarn) so anyone watching `kopos serve` or `serve
+//      bootStepWarn) so anyone watching `roboticus serve` or `serve
 //      --foreground` sees them immediately.
 //   2. Persistent log (already covered by the existing zerolog
 //      Warn() calls in store.Open and root.initConfig) for

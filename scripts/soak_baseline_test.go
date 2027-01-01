@@ -108,7 +108,7 @@ func hasNonEmptySetting(text, key string) bool {
 // normalize_provider_sidecar_paths sets providers_file to the isolated copy. append_top_level_setting
 // appended it at EOF, and baseline.toml's last table is [models.routing], so in TOML it parsed as
 // models.routing.providers_file -- a key nothing reads. The daemon then took core.DefaultConfig's
-// ProvidersFile, which is $HOME/.kopos/providers.toml: the LIVE PRODUCTION pack. The harness
+// ProvidersFile, which is $HOME/.roboticus/providers.toml: the LIVE PRODUCTION pack. The harness
 // copied the isolated providers.toml, keystore and machine-id into place, and the daemon ignored all
 // of it, reading its routes, endpoints, is_local flags and tiers from the drifting instance KOP-93 (#326)
 // exists to stop depending on.
@@ -132,17 +132,17 @@ try:
 except SystemExit:
     pass
 content = pathlib.Path("testdata/soak/baseline.toml").read_text()
-out = m.normalize_provider_sidecar_paths(content, pathlib.Path("/tmp/SOAK_ISOLATED/.kopos"))
+out = m.normalize_provider_sidecar_paths(content, pathlib.Path("/tmp/SOAK_ISOLATED/.roboticus"))
 parsed = tomllib.loads(out)
 print("TOP=%s" % parsed.get("providers_file"))
 print("NESTED=%s" % parsed.get("models", {}).get("routing", {}).get("providers_file"))
 `
 	text := runHarness(t, script)
 
-	const want = "TOP=/tmp/SOAK_ISOLATED/.kopos/providers.toml"
+	const want = "TOP=/tmp/SOAK_ISOLATED/.roboticus/providers.toml"
 	if !strings.Contains(text, want) {
 		t.Errorf("the isolated config must set providers_file at TOP LEVEL, where core.Config reads "+
-			"it. Without it the daemon falls back to $HOME/.kopos/providers.toml -- the live "+
+			"it. Without it the daemon falls back to $HOME/.roboticus/providers.toml -- the live "+
 			"production pack -- and the soak is not reproducible at all.\nwant %q in:\n%s", want, text)
 	}
 	if !strings.Contains(text, "NESTED=None") {

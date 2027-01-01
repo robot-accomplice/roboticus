@@ -16,7 +16,7 @@ func sidecarEmbeddingClient(t *testing.T, ctx context.Context) *llm.EmbeddingCli
 	t.Helper()
 	ec := llm.NewEmbeddingClient(llm.SidecarProvider(llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)))
 	if err := llm.ValidateSidecarEmbeddings(ctx, ec); err != nil {
-		t.Skipf("bundled embedder unreachable (%v); run under `kopos models embedder-check --hold --`", err)
+		t.Skipf("bundled embedder unreachable (%v); run under `roboticus models embedder-check --hold --`", err)
 	}
 	return ec
 }

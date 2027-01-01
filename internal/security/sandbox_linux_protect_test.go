@@ -109,13 +109,13 @@ func TestConfineCommand_LinuxProtectsFileInsideWritableRoot(t *testing.T) {
 	}
 }
 
-// The shim carries its policy in KOPOS_SANDBOX_* variables. The target must not see them: the
-// bash tool's contract is that `env` shows no KOPOS_ name.
+// The shim carries its policy in ROBOTICUS_SANDBOX_* variables. The target must not see them: the
+// bash tool's contract is that `env` shows no ROBOTICUS_ name.
 func TestConfineCommand_LinuxTargetSeesNoShimVariables(t *testing.T) {
 	landlockAvailableForTest(t)
 	ws, keystore, _, _ := linuxProtectedHome(t)
 	out := runConfinedLinux(t, []string{ws}, []string{keystore}, "env")
-	if strings.Contains(out, "KOPOS_SANDBOX_") {
+	if strings.Contains(out, "ROBOTICUS_SANDBOX_") {
 		t.Fatalf("the shim policy reached the target:\n%s", out)
 	}
 }

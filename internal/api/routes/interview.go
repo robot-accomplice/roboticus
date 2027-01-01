@@ -304,7 +304,7 @@ func InterviewFinish(mgr *InterviewManager) http.HandlerFunc {
 // defaultInterviewTOML returns template TOML files when LLM generation fails.
 func defaultInterviewTOML() map[string]string {
 	return map[string]string{
-		"OS.toml":         core.GenerateOsTOML("Kopos", "balanced", "suggest", "general"),
+		"OS.toml":         core.GenerateOsTOML("Roboticus", "balanced", "suggest", "general"),
 		"FIRMWARE.toml":   core.GenerateFirmwareTOML(""),
 		"OPERATOR.toml":   "[identity]\n\n[preferences]\n",
 		"DIRECTIVES.toml": "[goals]\n\n[integrations]\n",

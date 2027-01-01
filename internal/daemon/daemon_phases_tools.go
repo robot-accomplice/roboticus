@@ -59,7 +59,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	tools.Register(&agenttools.FetchAssetTool{})
 
 	// Agent-invocable mechanic self-repair (user-directed): runs the same shared
-	// database-repair routine as `kopos mechanic --repair`, online-safe on the
+	// database-repair routine as `roboticus mechanic --repair`, online-safe on the
 	// daemon's own connection.
 	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays, cfg.Sessions.RetentionDays, &cfg.Memory.Retention))
 	tools.Register(agenttools.NewListMechanicAuditTool(store))

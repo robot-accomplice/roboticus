@@ -109,7 +109,7 @@ func (sp *ScriptPlugin) ExecuteTool(ctx context.Context, toolName string, input 
 	}
 
 	baseEnv := make(map[string]string, len(sp.env)+1)
-	baseEnv["KOPOS_INPUT"] = string(input)
+	baseEnv["ROBOTICUS_INPUT"] = string(input)
 	for k, v := range sp.env {
 		baseEnv[k] = v
 	}

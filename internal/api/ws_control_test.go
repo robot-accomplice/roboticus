@@ -136,7 +136,7 @@ func TestWebSocketControl_AgencyConfigPatchUsesCentralConfigService(t *testing.T
 func TestWebSocketControl_AgencyConfigPatchUsesEffectiveConfigPath(t *testing.T) {
 	writeDefaultConfigForWSControlTest(t)
 	cfg := core.DefaultConfig()
-	isolatedConfigPath := filepath.Join(t.TempDir(), "kopos.toml")
+	isolatedConfigPath := filepath.Join(t.TempDir(), "roboticus.toml")
 	writeDefaultConfigAtPathForWSControlTest(t, isolatedConfigPath)
 	patch := map[string]any{
 		"agency": map[string]any{
@@ -399,13 +399,13 @@ func TestWebSocketControl_WalletKeyImport(t *testing.T) {
 	}
 
 	// Locked keystore -> fail loud (must never reach the import).
-	t.Setenv("KOPOS_MASTER_KEY", "")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "")
 	locked, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(tmp, "locked.enc")})
 	if err != nil {
 		t.Fatalf("open locked keystore: %v", err)
 	}
 	if locked.IsUnlocked() {
-		t.Skip("keystore unexpectedly unlocked (KOPOS_MASTER_KEY set in env)")
+		t.Skip("keystore unexpectedly unlocked (ROBOTICUS_MASTER_KEY set in env)")
 	}
 	cfg2 := core.DefaultConfig()
 	cfg2.Wallet.Path = filepath.Join(tmp, "wallet2.key")

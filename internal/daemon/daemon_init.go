@@ -365,7 +365,7 @@ func (b *daemonBuilder) phaseVetMemory() {
 	}
 
 	// v1.0.6 self-audit P1-J: best-effort sweep of stale
-	// <kopos>.old* sidecars left behind by Windows self-updates
+	// <roboticus>.old* sidecars left behind by Windows self-updates
 	// whose MoveFileExW delete-on-reboot failed (privilege revoked,
 	// reboot never happened). Runs once per boot. The 24h minimum
 	// age discipline protects in-flight rollback windows. Unix

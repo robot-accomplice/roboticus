@@ -107,8 +107,8 @@ func startWalletPoller(ctx context.Context, cfg *core.Config, store *db.Store, k
 
 	// Step 3: Auto-migrate env var into keystore (one-time), then clear it.
 	if passphrase == "" {
-		if envPass := os.Getenv("KOPOS_WALLET_PASSPHRASE"); envPass != "" {
-			log.Warn().Msg("KOPOS_WALLET_PASSPHRASE env var is deprecated, migrating to keystore")
+		if envPass := os.Getenv("ROBOTICUS_WALLET_PASSPHRASE"); envPass != "" {
+			log.Warn().Msg("ROBOTICUS_WALLET_PASSPHRASE env var is deprecated, migrating to keystore")
 			passphrase = envPass
 			migrated := false
 			if ks != nil && ks.IsUnlocked() {
@@ -124,9 +124,9 @@ func startWalletPoller(ctx context.Context, cfg *core.Config, store *db.Store, k
 			// Only clear the env source once the keystore copy is durably saved,
 			// or we'd destroy the sole copy of the passphrase.
 			if migrated {
-				_ = os.Unsetenv("KOPOS_WALLET_PASSPHRASE")
+				_ = os.Unsetenv("ROBOTICUS_WALLET_PASSPHRASE")
 			} else {
-				log.Warn().Msg("keeping KOPOS_WALLET_PASSPHRASE env var; keystore migration did not persist")
+				log.Warn().Msg("keeping ROBOTICUS_WALLET_PASSPHRASE env var; keystore migration did not persist")
 			}
 		}
 	}

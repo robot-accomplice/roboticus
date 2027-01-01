@@ -261,7 +261,7 @@ func (c *Connection) initialize(ctx context.Context) error {
 		"protocolVersion": DefaultMCPProtocolVersion,
 		"capabilities":    map[string]any{},
 		"clientInfo": map[string]string{
-			"name":    "kopos",
+			"name":    "roboticus",
 			"version": version.Version,
 		},
 	})

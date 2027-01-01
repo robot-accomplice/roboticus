@@ -39,7 +39,7 @@ func PresetAPI() Config {
 	}
 }
 
-// PresetA2APeer returns the pipeline preset for an authenticated peer Kopos instance
+// PresetA2APeer returns the pipeline preset for an authenticated peer Roboticus instance
 // delegating a task over /api/a2a/v1/delegate. Authority is capped at the peer's
 // configured authority_ceiling ("peer" default, opt-in "operator" for trusted hosts).
 func PresetA2APeer(authority core.AuthorityLevel) Config {
@@ -88,7 +88,7 @@ func PresetBenchmark() Config {
 }
 
 // PresetBenchmarkControlSurface is the benchmark preset for an exercise started from a control
-// surface: the CLI (`kopos models exercise`) or the dashboard's control channel. An exercise runs
+// surface: the CLI (`roboticus models exercise`) or the dashboard's control channel. An exercise runs
 // at the authority of the surface that starts it, like every other turn. The control surfaces
 // act AS the operator, so they get Operator; the HTTP route keeps PresetBenchmark and the
 // configured API authority. The CLI used to reach Operator only through the claim fallback that

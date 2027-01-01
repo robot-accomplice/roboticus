@@ -22,8 +22,8 @@ func TestGetConfigSchema(t *testing.T) {
 	if agentName.Section != "agent" {
 		t.Errorf("agent.name section = %q, want agent", agentName.Section)
 	}
-	if agentName.Default != "kopos" {
-		t.Errorf("agent.name default = %v, want kopos", agentName.Default)
+	if agentName.Default != "roboticus" {
+		t.Errorf("agent.name default = %v, want roboticus", agentName.Default)
 	}
 
 	// Verify enum fields.
@@ -197,8 +197,8 @@ func TestGetConfigSchema_CurrentDiffersFromDefault(t *testing.T) {
 			if f.Current != "custom-agent" {
 				t.Errorf("agent.name current = %v, want custom-agent", f.Current)
 			}
-			if f.Default != "kopos" {
-				t.Errorf("agent.name default = %v, want kopos", f.Default)
+			if f.Default != "roboticus" {
+				t.Errorf("agent.name default = %v, want roboticus", f.Default)
 			}
 		}
 		if f.Name == "server.port" {

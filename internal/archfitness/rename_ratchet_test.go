@@ -9,26 +9,26 @@ import (
 	"testing"
 )
 
-// legacyRenameTokenRe matches legacy ROBOTICUS_* environment variable names and
-// the retired roboticus.toml filename (KOP-8). After the v1.7.0 rename to KOPOS_*
-// and kopos.toml, any new occurrence in Go source or install scripts means code
+// legacyRenameTokenRe matches legacy KOPOS_* environment variable names and
+// the retired kopos.toml filename. After the rename to ROBOTICUS_* and
+// roboticus.toml, any new occurrence in Go source or install scripts means code
 // was written against the retired convention and would silently split the
 // configuration surface.
-var legacyRenameTokenRe = regexp.MustCompile(`\bROBOTICUS_[A-Z0-9_]+\b|\broboticus\.toml\b`)
+var legacyRenameTokenRe = regexp.MustCompile(`\bKOPOS_[A-Z0-9_]+\b|\bkopos\.toml\b`)
 
 func findLegacyRenameTokens(src string) []string {
 	return legacyRenameTokenRe.FindAllString(src, -1)
 }
 
 func TestRenameRatchet_DetectsLegacyTokens(t *testing.T) {
-	if got := findLegacyRenameTokens(`os.Getenv("ROBOTICUS_CHAT_SIDECAR_PORT")`); len(got) != 1 || got[0] != "ROBOTICUS_CHAT_SIDECAR_PORT" {
+	if got := findLegacyRenameTokens(`os.Getenv("KOPOS_CHAT_SIDECAR_PORT")`); len(got) != 1 || got[0] != "KOPOS_CHAT_SIDECAR_PORT" {
 		t.Fatalf("expected ratchet to catch legacy env var, got %v", got)
 	}
-	if got := findLegacyRenameTokens(`filepath.Join(dir, "roboticus.toml")`); len(got) != 1 || got[0] != "roboticus.toml" {
+	if got := findLegacyRenameTokens(`filepath.Join(dir, "kopos.toml")`); len(got) != 1 || got[0] != "kopos.toml" {
 		t.Fatalf("expected ratchet to catch legacy config filename, got %v", got)
 	}
-	if got := findLegacyRenameTokens(`os.Getenv("KOPOS_CONFIG_DIR") // kopos.toml`); len(got) != 0 {
-		t.Fatalf("expected canonical kopos tokens to pass, got %v", got)
+	if got := findLegacyRenameTokens(`os.Getenv("ROBOTICUS_CONFIG_DIR") // roboticus.toml`); len(got) != 0 {
+		t.Fatalf("expected canonical roboticus tokens to pass, got %v", got)
 	}
 }
 
@@ -79,7 +79,7 @@ func TestRenameRatchet_NoLegacyEnvVarsOrConfigFilenameInSource(t *testing.T) {
 	}
 
 	if len(violations) > 0 {
-		t.Fatalf("legacy ROBOTICUS_* / roboticus.toml tokens found in source (KOP-8 ratchet):\n  %s",
+		t.Fatalf("legacy KOPOS_* / kopos.toml tokens found in source (rename ratchet):\n  %s",
 			strings.Join(violations, "\n  "))
 	}
 }

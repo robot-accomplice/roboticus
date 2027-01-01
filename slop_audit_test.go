@@ -571,7 +571,7 @@ var rustPathRE = regexp.MustCompile(`(?:crates/)?[a-zA-Z0-9_./-]+\.rs(?::\d+)?`)
 //
 // v0.11.4 was the final Rust release and v1.0.0 "replaces the Rust implementation entirely"
 // (docs/releases/v1.0.0-footprint.md, 2026-04-11). Six minor releases later, 81 lines of Go comment
-// still explained this codebase by pointing at specific .rs files — `crates/kopos-pipeline/src/
+// still explained this codebase by pointing at specific .rs files — `crates/roboticus-pipeline/src/
 // core/tool_prune.rs`, `revenue_scoring.rs`, `context_builder.rs:356-369` — none of which exist in
 // any tree the reader can open (KOP-133 (#367)).
 //

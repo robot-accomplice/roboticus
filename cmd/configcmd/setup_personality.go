@@ -46,7 +46,7 @@ func runPersonalityWizard(in io.Reader, out, errOut io.Writer) error {
 	}
 
 	// Q1: Agent name.
-	agentName := scanPromptDefault(out, scanner, "  Agent name", "Kopos")
+	agentName := scanPromptDefault(out, scanner, "  Agent name", "Roboticus")
 
 	// Q2: Formality.
 	formality := scanPromptChoice(out, errOut, scanner, "  Communication style (formal/balanced/casual)", "balanced", []string{"formal", "balanced", "casual"})

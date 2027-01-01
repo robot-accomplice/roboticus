@@ -189,7 +189,7 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 	r.Group(func(r chi.Router) {
 		r.Use(APIKeyAuth(cfg.APIKey))
 
-		agentName := "Kopos"
+		agentName := "Roboticus"
 		if curCfg := state.CurrentConfig(); curCfg != nil && curCfg.Agent.Name != "" {
 			agentName = curCfg.Agent.Name
 		}

@@ -75,7 +75,7 @@ func TestWebSocketControl_CronCreateRecordsControlSurfaceAuthority(t *testing.T)
 func TestWebSocketControl_CronCreateRejectsUndeclaredFeature(t *testing.T) {
 	store := testutil.TempStore(t)
 	cfg := core.DefaultConfig()
-	cfg.Database.Path = filepath.Join(t.TempDir(), "kopos.db")
+	cfg.Database.Path = filepath.Join(t.TempDir(), "roboticus.db")
 	payload, err := json.Marshal(ControlCommand{
 		Command: controlCronCreate,
 		Patch: map[string]any{

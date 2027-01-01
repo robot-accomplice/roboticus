@@ -21,7 +21,7 @@ func setHome(t *testing.T, home string) {
 // Guards the fix for the 2026-07-16 config destruction: `go test ./internal/core/` on Windows
 // overwrote the operator's live config because the tests isolated with setHome(t, ...), which
 // homeDir ignores on Windows in favour of USERPROFILE. The isolation silently did nothing and the
-// config writers targeted the real ~/.kopos.
+// config writers targeted the real ~/.roboticus.
 //
 // This asserts the property that actually matters -- redirecting home redirects where config writes
 // LAND -- on whatever OS the suite runs on, so the Windows-only failure can no longer hide behind a
@@ -55,7 +55,7 @@ func hasPrefix(s, prefix string) bool {
 
 // A scoped redirect must hand back the redirect it replaced, never clear it. The 2026-11-24 daemon
 // failure: TestMain pointed home at a temp dir for the whole package, the first test that called
-// testutil.SetHome cleared the override on cleanup, and every later test resolved the real ~/.kopos.
+// testutil.SetHome cleared the override on cleanup, and every later test resolved the real ~/.roboticus.
 func TestSetHome_RestoresTheOuterRedirect(t *testing.T) {
 	outer := t.TempDir()
 	setHome(t, outer)

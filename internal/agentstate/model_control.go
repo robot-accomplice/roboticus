@@ -98,7 +98,7 @@ func primaryNameOrFallback(cfg *core.Config) string {
 	if cfg != nil && strings.TrimSpace(cfg.Agent.Name) != "" {
 		return strings.TrimSpace(cfg.Agent.Name)
 	}
-	return "kopos"
+	return "roboticus"
 }
 
 func normalizeFallbacks(values []string, primary string) []string {

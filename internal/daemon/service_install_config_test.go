@@ -21,7 +21,7 @@ import (
 // discarded its cfg parameter entirely and returned only Name/Display/Description.
 func TestServiceInstallConfig_EmbedsConfigPath(t *testing.T) {
 	cfg := core.DefaultConfig()
-	const path = "/custom/kopos.toml"
+	const path = "/custom/roboticus.toml"
 
 	svc := ServiceInstallConfig(&cfg, path)
 
@@ -83,13 +83,13 @@ func TestServiceInstallConfig_EmptyPathSkipsConfigArg(t *testing.T) {
 }
 
 // TestServiceInstallConfig_SnapshotsKoposEnv verifies the install
-// context captures KOPOS_* environment variables. Operators who run
-// install under `KOPOS_PROFILE=prod kopos daemon install` expect
+// context captures ROBOTICUS_* environment variables. Operators who run
+// install under `ROBOTICUS_PROFILE=prod roboticus daemon install` expect
 // that profile to persist into the installed service. Without the env
 // snapshot, the service starts with empty env and reverts to defaults.
 func TestServiceInstallConfig_SnapshotsKoposEnv(t *testing.T) {
 	// Set an isolated test env var.
-	key := "KOPOS_TEST_INSTALL_CONFIG_REGR"
+	key := "ROBOTICUS_TEST_INSTALL_CONFIG_REGR"
 	value := "from-install-time"
 	t.Setenv(key, value)
 
@@ -101,7 +101,7 @@ func TestServiceInstallConfig_SnapshotsKoposEnv(t *testing.T) {
 	svc := ServiceInstallConfig(&cfg, "/tmp/cfg.toml")
 
 	if svc.EnvVars == nil {
-		t.Fatalf("EnvVars must be populated when KOPOS_* env is set; got nil")
+		t.Fatalf("EnvVars must be populated when ROBOTICUS_* env is set; got nil")
 	}
 	got, ok := svc.EnvVars[key]
 	if !ok {
@@ -110,13 +110,13 @@ func TestServiceInstallConfig_SnapshotsKoposEnv(t *testing.T) {
 	if got != value {
 		t.Fatalf("EnvVars[%q] = %q; want %q", key, got, value)
 	}
-	// Whitelist boundary: every key must be KOPOS_*, PATH, or HOME.
+	// Whitelist boundary: every key must be ROBOTICUS_*, PATH, or HOME.
 	// Foreign keys must NOT appear.
 	for k := range svc.EnvVars {
-		if strings.HasPrefix(k, "KOPOS_") || k == "PATH" || k == "HOME" {
+		if strings.HasPrefix(k, "ROBOTICUS_") || k == "PATH" || k == "HOME" {
 			continue
 		}
-		t.Fatalf("EnvVars carries foreign key %q; whitelist is KOPOS_* | PATH | HOME only", k)
+		t.Fatalf("EnvVars carries foreign key %q; whitelist is ROBOTICUS_* | PATH | HOME only", k)
 	}
 	if _, leaked := svc.EnvVars["FOREIGN_SHOULD_NOT_LEAK"]; leaked {
 		t.Fatalf("foreign env leaked into install snapshot")
@@ -208,7 +208,7 @@ func TestServiceInstallConfig_RelativeIsEmbeddedVerbatim(t *testing.T) {
 
 func TestInstallRejectsMissingExplicitConfigPath(t *testing.T) {
 	cfg := core.DefaultConfig()
-	missing := filepath.Join(t.TempDir(), "missing", "kopos.toml")
+	missing := filepath.Join(t.TempDir(), "missing", "roboticus.toml")
 
 	err := Install(&cfg, missing)
 	if err == nil {
@@ -222,7 +222,7 @@ func TestInstallRejectsMissingExplicitConfigPath(t *testing.T) {
 func TestInstallRejectsGoTestBinary(t *testing.T) {
 	cfg := core.DefaultConfig()
 	dir := t.TempDir()
-	configPath := filepath.Join(dir, "kopos.toml")
+	configPath := filepath.Join(dir, "roboticus.toml")
 	if err := os.WriteFile(configPath, []byte("[server]\nport = 18789\n"), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
 	}

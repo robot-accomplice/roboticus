@@ -107,7 +107,7 @@ func RunPackWithOptions(ctx context.Context, pack Pack, opts RunOptions) PackRep
 		Total:    len(pack.Scenarios),
 		Results:  make([]ScenarioResult, 0, len(pack.Scenarios)),
 	}
-	tmpDir, err := os.MkdirTemp("", "kopos-evalpack-*")
+	tmpDir, err := os.MkdirTemp("", "roboticus-evalpack-*")
 	if err != nil {
 		for _, sc := range pack.Scenarios {
 			report.Failed++

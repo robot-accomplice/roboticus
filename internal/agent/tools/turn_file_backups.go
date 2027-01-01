@@ -18,12 +18,12 @@ import (
 
 const (
 	// DefaultTurnBackupRetention caps how many per-request backup directories
-	// are retained per session in the kopos data directory (#359).
+	// are retained per session in the roboticus data directory (#359).
 	DefaultTurnBackupRetention = 50
 	turnBackupManifestFile     = "manifest.json"
 )
 
-// DefaultTurnBackupRoot returns the durable kopos data directory where
+// DefaultTurnBackupRoot returns the durable roboticus data directory where
 // per-request pre-edit file backups are stored (#359).
 func DefaultTurnBackupRoot() string {
 	return filepath.Join(core.ConfigDir(), "turn-backups")
@@ -79,7 +79,7 @@ func sha256BytesHex(data []byte) string {
 
 // TurnFileBackupLedger snapshots each existing file once before its first
 // modification in a request, writing immutable copies (O_CREATE|O_EXCL) into a
-// per-request directory under the kopos data directory (#356, #359).
+// per-request directory under the roboticus data directory (#356, #359).
 type TurnFileBackupLedger struct {
 	mu           sync.Mutex
 	backupDir    string

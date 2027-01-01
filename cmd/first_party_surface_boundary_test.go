@@ -30,7 +30,7 @@ func TestFirstPartyCLIAndTUIDoNotUseKoposAPILoopback(t *testing.T) {
 			content := string(raw)
 			for _, banned := range koposAPILoopbackMarkers() {
 				if strings.Contains(content, banned) {
-					t.Fatalf("first-party CLI/TUI code retained Kopos API loopback marker %q in %s", banned, path)
+					t.Fatalf("first-party CLI/TUI code retained Roboticus API loopback marker %q in %s", banned, path)
 				}
 			}
 			for _, banned := range []string{"APIGet(", "APIPost(", "APIPut(", "APIDelete(", "APIPatch(", "APIPostSlow("} {

@@ -78,7 +78,7 @@ func applyVoiceRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, erro
 type bundledSidecarRuntime struct {
 	// label names the runtime in operator output ("Embedder", "Whisper").
 	label string
-	// assetPrefix is the release asset's name up to the version ("kopos-embedder").
+	// assetPrefix is the release asset's name up to the version ("roboticus-embedder").
 	assetPrefix string
 	// subdir is the install root under ConfigDir; serverName is the executable the
 	// archive must land in <subdir>/bin, and whose presence means "installed".
@@ -92,26 +92,26 @@ type bundledSidecarRuntime struct {
 var (
 	embedderSidecarRuntime = bundledSidecarRuntime{
 		label:       "Embedder",
-		assetPrefix: "kopos-embedder",
+		assetPrefix: "roboticus-embedder",
 		subdir:      embedderRuntimeSubdir,
 		serverName:  embedderRuntimeServerName,
 		record:      func(s *updateState) **contentRecord { return &s.InstalledContent.EmbedderRuntime },
 	}
 	whisperSidecarRuntime = bundledSidecarRuntime{
 		label:       "Whisper",
-		assetPrefix: "kopos-whisper",
+		assetPrefix: "roboticus-whisper",
 		subdir:      whisperRuntimeSubdir,
 		serverName:  core.WhisperServerBinaryName,
 		record:      func(s *updateState) **contentRecord { return &s.InstalledContent.WhisperRuntime },
 	}
 	// The macOS Speech helper is bundled exactly like the whisper sidecar: a pinned,
-	// SHA256-verified archive containing bin/kopos-speech, ad-hoc signed at install. The
+	// SHA256-verified archive containing bin/roboticus-speech, ad-hoc signed at install. The
 	// release carries the asset only for darwin (Speech.framework is macOS-only, so the CI job
 	// builds it on a Mac runner); on every other platform findAsset reports it absent, which is a
 	// warning rather than a broken upgrade, exactly as whisper is absent on macOS.
 	speechSidecarRuntime = bundledSidecarRuntime{
 		label:       "Speech",
-		assetPrefix: "kopos-speech",
+		assetPrefix: "roboticus-speech",
 		subdir:      speechRuntimeSubdir,
 		serverName:  speechRuntimeServerName,
 		record:      func(s *updateState) **contentRecord { return &s.InstalledContent.SpeechRuntime },
@@ -135,7 +135,7 @@ func applyWhisperRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, er
 }
 
 // applySpeechRuntimeUpdate fetches and installs the macOS on-device Speech helper
-// (kopos-speech). The release carries the asset only for darwin (Speech.framework is
+// (roboticus-speech). The release carries the asset only for darwin (Speech.framework is
 // macOS-only); elsewhere findAsset reports it absent, a warning rather than a broken upgrade,
 // and config validation independently refuses macos_speech on a non-darwin box.
 func applySpeechRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, error) {
@@ -250,7 +250,7 @@ func voiceRuntimeAssetName(version string) string {
 	if runtime.GOOS == "windows" {
 		ext = ".zip"
 	}
-	return fmt.Sprintf("kopos-voice-piper-%s-%s-%s%s", version, runtime.GOOS, runtime.GOARCH, ext)
+	return fmt.Sprintf("roboticus-voice-piper-%s-%s-%s%s", version, runtime.GOOS, runtime.GOARCH, ext)
 }
 
 // extractVoiceRuntimeArchive unpacks the piper voice runtime into destRoot via
@@ -282,7 +282,7 @@ func brokenRuntimeArtifact(err error) error {
 }
 
 // runtimeExtractFailure classifies a runtime (embedder/voice) EXTRACTION error. A
-// transient file-lock — the target binary is held open by the running Kopos daemon
+// transient file-lock — the target binary is held open by the running Roboticus daemon
 // or a sidecar, the normal case when upgrading on Windows without stopping first (Windows
 // cannot overwrite an in-use file) — is NOT a broken artifact. It is retryable after a
 // stop, so it stays a non-fatal warning (matching the absent/transient-asset convention)
@@ -291,7 +291,7 @@ func brokenRuntimeArtifact(err error) error {
 // is tagged errRuntimeArtifactBroken and fails loud.
 func runtimeExtractFailure(err error) error {
 	if isFileInUseErr(err) {
-		return fmt.Errorf("%w (held by the running Kopos; stop it (`kopos daemon stop`) and re-run `kopos upgrade all` to finish provisioning)", err)
+		return fmt.Errorf("%w (held by the running Roboticus; stop it (`roboticus daemon stop`) and re-run `roboticus upgrade all` to finish provisioning)", err)
 	}
 	return brokenRuntimeArtifact(err)
 }

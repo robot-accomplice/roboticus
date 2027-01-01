@@ -17,7 +17,7 @@ import (
 // The keystore master key used to be derived from a machine-id file that sits in the same
 // directory as the keystore (KOP-424). Anyone who could read the keystore could read the key,
 // so the encryption protected nothing. The key is now 32 random bytes held in a vault the OS
-// protects (the macOS login Keychain). KOPOS_MASTER_KEY, when set, replaces the vault: that is
+// protects (the macOS login Keychain). ROBOTICUS_MASTER_KEY, when set, replaces the vault: that is
 // the supported way to run a daemon with no GUI login.
 
 // ErrMasterKeyUnavailable means the vault could not give the master key (for example, a locked
@@ -69,16 +69,16 @@ func keystoreHasData(path string) bool {
 }
 
 // resolveMasterKey returns the key that must open this keystore: the operator's
-// KOPOS_MASTER_KEY, or the vault's key, which is created for a keystore that does not exist yet
+// ROBOTICUS_MASTER_KEY, or the vault's key, which is created for a keystore that does not exist yet
 // (or that a machine-id migration will move). A keystore that already holds secrets under an
 // unknown key never gets a new key.
 func resolveMasterKey(path, machineIDFile string, vault masterKeyVault) (string, error) {
-	if env := os.Getenv("KOPOS_MASTER_KEY"); env != "" {
+	if env := os.Getenv("ROBOTICUS_MASTER_KEY"); env != "" {
 		return env, nil
 	}
 	key, found, err := vault.Load(path)
 	if err != nil {
-		return "", fmt.Errorf("%w: %v; unlock the login Keychain, or set KOPOS_MASTER_KEY "+
+		return "", fmt.Errorf("%w: %v; unlock the login Keychain, or set ROBOTICUS_MASTER_KEY "+
 			"(for example in the LaunchAgent environment) to run without a GUI login: %w",
 			ErrMasterKeyUnavailable, err, ErrMasterKeyUnavailable)
 	}
@@ -88,7 +88,7 @@ func resolveMasterKey(path, machineIDFile string, vault masterKeyVault) (string,
 	_, hasMachineKey := readMachinePassphrase(machineIDFile)
 	if keystoreHasData(path) && !hasMachineKey {
 		return "", fmt.Errorf("%w: %s exists but no key for it is in the Keychain and there is no machine-id; "+
-			"restore the Keychain item or set KOPOS_MASTER_KEY", ErrMasterKeyUnavailable, path)
+			"restore the Keychain item or set ROBOTICUS_MASTER_KEY", ErrMasterKeyUnavailable, path)
 	}
 	key, err = newMasterKey()
 	if err != nil {
@@ -101,12 +101,12 @@ func resolveMasterKey(path, machineIDFile string, vault masterKeyVault) (string,
 	return key, nil
 }
 
-// openInstanceKeystore opens the keystore at path under the vault key (or KOPOS_MASTER_KEY).
+// openInstanceKeystore opens the keystore at path under the vault key (or ROBOTICUS_MASTER_KEY).
 // A keystore still under the machine-id key is moved once to the new key; machineIDFile is
 // deleted only after the re-encrypted file proves it opens with every secret.
 func openInstanceKeystore(path, machineIDFile string, vault masterKeyVault) (*Keystore, KeystoreMigrationReport, error) {
 	var report KeystoreMigrationReport
-	if vault == nil && os.Getenv("KOPOS_MASTER_KEY") == "" {
+	if vault == nil && os.Getenv("ROBOTICUS_MASTER_KEY") == "" {
 		// No vault on this platform: the machine-id key is the only key there is.
 		return openMachineKeystoreReport(path, machinePassphraseFromFile(machineIDFile), false)
 	}

@@ -98,7 +98,7 @@ func TestFindingsNote_OnlyAfterARefersBackTurn(t *testing.T) {
 	if len(findings) != 1 {
 		t.Fatalf("findings = %d, want 1 (the roadmap search found files): %q", len(findings), findings)
 	}
-	const back = "Return to the original topic. What did we narrow the Kopos technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?"
+	const back = "Return to the original topic. What did we narrow the Roboticus technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?"
 	note := findingsNote(findings, back)
 	for _, want := range []string{"[Observed earlier in this session, with tools]", "roadmap.json", "v1.0.7-roadmap.md", "pattern=**/*roadmap*"} {
 		if !strings.Contains(note, want) {

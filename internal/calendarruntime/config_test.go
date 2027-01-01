@@ -67,7 +67,7 @@ func TestFromCore_RefusesIncompleteSettings(t *testing.T) {
 		"bad time zone":          func(c *core.CalendarConfig) { c.TimeZone = "Mars/Olympus" },
 		"bad working hours":      func(c *core.CalendarConfig) { c.WorkingHours = "Someday 9-5" },
 		"negative slot count":    func(c *core.CalendarConfig) { c.ProposedSlotCount = -1 },
-		"oauth without token":    func(c *core.CalendarConfig) { c.UseOAuth2 = true; c.OAuth2TokenEnv = "KOPOS_TEST_ABSENT_CAL_TOKEN" },
+		"oauth without token":    func(c *core.CalendarConfig) { c.UseOAuth2 = true; c.OAuth2TokenEnv = "ROBOTICUS_TEST_ABSENT_CAL_TOKEN" },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -103,7 +103,7 @@ func TestFromCore_BuildsARefreshingSourceWhenRefreshIsConfigured(t *testing.T) {
 
 	c := core.CalendarConfig{
 		CalDAVURL: "https://dav.example.com/cal/", UseOAuth2: true,
-		OAuth2TokenEnv: "KOPOS_TEST_ABSENT_CAL_TOKEN",
+		OAuth2TokenEnv: "ROBOTICUS_TEST_ABSENT_CAL_TOKEN",
 		OAuth2TokenURL: "https://oauth2.googleapis.com/token", OAuth2ClientID: "cid",
 	}
 	if _, err := FromCore(&c, ks); err != nil {

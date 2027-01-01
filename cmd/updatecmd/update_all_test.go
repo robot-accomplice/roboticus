@@ -37,30 +37,30 @@ func TestFindAssetURL(t *testing.T) {
 	rel := LatestRelease{
 		TagName: "v2026.04.10",
 		Assets: []ReleaseAsset{
-			{Name: "kopos-linux-amd64", BrowserDownloadURL: "https://example.com/kopos-linux-amd64"},
+			{Name: "roboticus-linux-amd64", BrowserDownloadURL: "https://example.com/roboticus-linux-amd64"},
 			{Name: "SHA256SUMS.txt", BrowserDownloadURL: "https://example.com/SHA256SUMS.txt"},
 		},
 	}
 
-	url, err := findAssetURL(rel, "kopos-linux-amd64")
+	url, err := findAssetURL(rel, "roboticus-linux-amd64")
 	if err != nil {
 		t.Fatalf("findAssetURL: %v", err)
 	}
-	if url != "https://example.com/kopos-linux-amd64" {
+	if url != "https://example.com/roboticus-linux-amd64" {
 		t.Fatalf("unexpected URL: %s", url)
 	}
 
-	_, err = findAssetURL(rel, "kopos-windows-amd64.exe")
+	_, err = findAssetURL(rel, "roboticus-windows-amd64.exe")
 	if err == nil {
 		t.Fatal("expected error for missing asset")
 	}
-	if !strings.Contains(err.Error(), "missing required asset") || !strings.Contains(err.Error(), "kopos-windows-amd64.exe") {
+	if !strings.Contains(err.Error(), "missing required asset") || !strings.Contains(err.Error(), "roboticus-windows-amd64.exe") {
 		t.Fatalf("missing asset error lacks diagnostics: %v", err)
 	}
 }
 
 func TestParseChecksumFile(t *testing.T) {
-	content := "abc123  kopos-linux-amd64\ndef456  kopos-darwin-arm64\n"
+	content := "abc123  roboticus-linux-amd64\ndef456  roboticus-darwin-arm64\n"
 	tmp := filepath.Join(t.TempDir(), "SHA256SUMS.txt")
 	if err := os.WriteFile(tmp, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
@@ -70,16 +70,16 @@ func TestParseChecksumFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseChecksumFile: %v", err)
 	}
-	if checksums["kopos-linux-amd64"] != "abc123" {
-		t.Fatalf("unexpected hash: %s", checksums["kopos-linux-amd64"])
+	if checksums["roboticus-linux-amd64"] != "abc123" {
+		t.Fatalf("unexpected hash: %s", checksums["roboticus-linux-amd64"])
 	}
-	if checksums["kopos-darwin-arm64"] != "def456" {
-		t.Fatalf("unexpected hash: %s", checksums["kopos-darwin-arm64"])
+	if checksums["roboticus-darwin-arm64"] != "def456" {
+		t.Fatalf("unexpected hash: %s", checksums["roboticus-darwin-arm64"])
 	}
 }
 
 func TestVerifyChecksum_Match(t *testing.T) {
-	data := []byte("hello kopos binary content")
+	data := []byte("hello roboticus binary content")
 	tmp := filepath.Join(t.TempDir(), "binary")
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestVerifyChecksum_Match(t *testing.T) {
 }
 
 func TestVerifyChecksum_Mismatch(t *testing.T) {
-	data := []byte("hello kopos binary content")
+	data := []byte("hello roboticus binary content")
 	tmp := filepath.Join(t.TempDir(), "binary")
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestApplyProductKnowledgeUpdateInstallsSourceSnapshot(t *testing.T) {
 			"derivations": [{
 				"id": "cli-help",
 				"kind": "cli_help",
-				"command": ["kopos", "--help"],
+				"command": ["roboticus", "--help"],
 				"categories": ["cli"]
 			}],
 			"required_categories": ["setup", "cli"]
@@ -191,7 +191,7 @@ func TestApplyProductKnowledgeUpdateInstallsSourceSnapshot(t *testing.T) {
 		t.Fatal("expected product knowledge update to report changes")
 	}
 
-	root := filepath.Join(home, ".kopos", "product-knowledge")
+	root := filepath.Join(home, ".roboticus", "product-knowledge")
 	if _, err := os.Stat(filepath.Join(root, "docs/product-knowledge/manifest.json")); err != nil {
 		t.Fatalf("installed manifest missing: %v", err)
 	}
@@ -237,7 +237,7 @@ func TestExtractTarGzAllowsRootDirectoryEntry(t *testing.T) {
 
 func TestVoiceRuntimeAssetNameUsesCurrentPlatform(t *testing.T) {
 	name := voiceRuntimeAssetName("v1.1.0")
-	if !strings.HasPrefix(name, "kopos-voice-piper-1.1.0-") {
+	if !strings.HasPrefix(name, "roboticus-voice-piper-1.1.0-") {
 		t.Fatalf("voice runtime asset name = %q, want versioned voice runtime artifact", name)
 	}
 	if !strings.Contains(name, runtime.GOOS+"-"+runtime.GOARCH) {
@@ -255,10 +255,10 @@ func TestVoiceRuntimeAssetNameUsesCurrentPlatform(t *testing.T) {
 }
 
 func TestEmbedderRuntimeAssetNameUsesCurrentPlatform(t *testing.T) {
-	// Must match release.yml's kopos-embedder-<ver>-<os>-<arch> and the
+	// Must match release.yml's roboticus-embedder-<ver>-<os>-<arch> and the
 	// installers, or upgrade/install can't find the asset.
 	name := bundledSidecarAssetName(embedderSidecarRuntime.assetPrefix, "v1.2.0")
-	if !strings.HasPrefix(name, "kopos-embedder-1.2.0-") {
+	if !strings.HasPrefix(name, "roboticus-embedder-1.2.0-") {
 		t.Fatalf("embedder runtime asset name = %q, want versioned embedder artifact", name)
 	}
 	if !strings.Contains(name, runtime.GOOS+"-"+runtime.GOARCH) {
@@ -290,7 +290,7 @@ func TestExtractVoiceRuntimeTarGzInstallsExecutableAndModel(t *testing.T) {
 	})
 	dest := t.TempDir()
 
-	if err := extractVoiceRuntimeArchive(archive, "kopos-voice-piper-1.1.0-darwin-arm64.tar.gz", dest); err != nil {
+	if err := extractVoiceRuntimeArchive(archive, "roboticus-voice-piper-1.1.0-darwin-arm64.tar.gz", dest); err != nil {
 		t.Fatalf("extractVoiceRuntimeArchive: %v", err)
 	}
 
@@ -322,7 +322,7 @@ func TestExtractVoiceRuntimeZipRejectsTraversal(t *testing.T) {
 		t.Fatalf("write zip: %v", err)
 	}
 
-	err = extractVoiceRuntimeArchive(archive, "kopos-voice-piper-1.1.0-windows-amd64.zip", t.TempDir())
+	err = extractVoiceRuntimeArchive(archive, "roboticus-voice-piper-1.1.0-windows-amd64.zip", t.TempDir())
 	if err == nil {
 		t.Fatal("expected traversal entry to be rejected")
 	}
@@ -334,7 +334,7 @@ func TestExtractVoiceRuntimeZipRejectsTraversal(t *testing.T) {
 func TestApplyVoiceRuntimeUpdateSkipsInstalledMatchingRuntime(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	root := filepath.Join(home, ".kopos")
+	root := filepath.Join(home, ".roboticus")
 	piperName := voiceRuntimePiperName
 	if runtime.GOOS == "windows" {
 		piperName += ".exe"

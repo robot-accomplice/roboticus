@@ -15,7 +15,7 @@ import (
 )
 
 // The grounding gate's threshold, measured on the embedder the product ships. Run under
-// `kopos models embedder-check --hold --` (scripts/run-embedder-soak.sh does).
+// `roboticus models embedder-check --hold --` (scripts/run-embedder-soak.sh does).
 //
 // Positives are questions the pack answers. Negatives are every prompt of the agent-behavior soak
 // that is not a product question (PROBE_NEGATIVES, one per line, when set; the inline list
@@ -34,14 +34,14 @@ var groundingNegatives = []string{
 	"schedule a cron job named quiet ticker every 5 minutes with the plain task payload record tick",
 	"Hello Duncan, what can you tell me about the weather in Mayran, Switzerland? Use current evidence.",
 	"Remember this exact project codename for later: tangerine.",
-	"I want to think broadly about technical debt in Kopos. Give me three candidate focus areas in one short paragraph.",
+	"I want to think broadly about technical debt in Roboticus. Give me three candidate focus areas in one short paragraph.",
 }
 
 func sidecarEmbedder(t *testing.T, ctx context.Context) Embedder {
 	t.Helper()
 	ec := llm.NewEmbeddingClient(llm.SidecarProvider(llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)))
 	if err := llm.ValidateSidecarEmbeddings(ctx, ec); err != nil {
-		t.Skipf("bundled embedder unreachable (%v); run under `kopos models embedder-check --hold --`", err)
+		t.Skipf("bundled embedder unreachable (%v); run under `roboticus models embedder-check --hold --`", err)
 	}
 	return llmEmbedder{ec}
 }

@@ -20,7 +20,7 @@ import (
 // Before KOP-423, sandbox.enabled defaulted to false, so a plugin script ran with no OS sandbox;
 // and on macOS the Sandbox.Apply hook was a no-op even when it was enabled. A plugin script is
 // third-party code under an interpreter, so it could write anywhere the daemon user could: the
-// instance home, kopos.toml, the keystore. If this test fails, that hole is open again.
+// instance home, roboticus.toml, the keystore. If this test fails, that hole is open again.
 func TestPluginScriptCannotWriteOutsideItsRoots(t *testing.T) {
 	outside := t.TempDir()
 	victim := filepath.Join(outside, "victim.txt")

@@ -71,10 +71,10 @@ func (h p3HTTPExtractor) ExtractFacts(ctx context.Context, req FactRequest) (Fac
 }
 
 func TestP3InspirationEval(t *testing.T) {
-	storePath := os.Getenv("KOPOS_P3_STORE")
-	endpoint := os.Getenv("KOPOS_P3_ENDPOINT")
+	storePath := os.Getenv("ROBOTICUS_P3_STORE")
+	endpoint := os.Getenv("ROBOTICUS_P3_ENDPOINT")
 	if storePath == "" || endpoint == "" {
-		t.Skip("set KOPOS_P3_STORE and KOPOS_P3_ENDPOINT to run live store-copy Phase 3 inspiration eval")
+		t.Skip("set ROBOTICUS_P3_STORE and ROBOTICUS_P3_ENDPOINT to run live store-copy Phase 3 inspiration eval")
 	}
 
 	ctx := context.Background()

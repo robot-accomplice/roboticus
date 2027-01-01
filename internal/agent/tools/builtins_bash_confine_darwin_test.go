@@ -19,7 +19,7 @@ func TestBashTool_DarwinCannotDeleteInstanceHome(t *testing.T) {
 	if err := os.Mkdir(ws, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	config := filepath.Join(home, "kopos.toml")
+	config := filepath.Join(home, "roboticus.toml")
 	if err := os.WriteFile(config, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}

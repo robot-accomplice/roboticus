@@ -224,7 +224,7 @@ func providerDriftActions(findings []core.ProviderDriftFinding) []Action {
 			Summary: fmt.Sprintf("providers.%s.%s drifted from bundled default (current=%s, bundled=%s): %s",
 				f.Provider, f.Field, quote(f.Current), quote(f.Bundled), f.Reason),
 			Reversal: "the mechanic reports provider config drift without auto-reverting user overrides",
-			Remediation: fmt.Sprintf("update [providers.%s].%s to %s (or remove the override to inherit the bundled default), then verify with `kopos models check --live`",
+			Remediation: fmt.Sprintf("update [providers.%s].%s to %s (or remove the override to inherit the bundled default), then verify with `roboticus models check --live`",
 				f.Provider, f.Field, f.Bundled),
 		})
 	}
@@ -255,9 +255,9 @@ func deadRefActions(refs []core.DeadModelRef) []Action {
 // bundled chat host) re-enable the local host that provides it.
 func deadRefRemediation(r core.DeadModelRef) string {
 	if r.Provider == llm.BundledRuntimeName {
-		return "re-enable the bundled chat host that serves this route: `kopos config set models.local_chat_host.enable true` (or repoint " + r.Field + " to a configured provider)"
+		return "re-enable the bundled chat host that serves this route: `roboticus config set models.local_chat_host.enable true` (or repoint " + r.Field + " to a configured provider)"
 	}
-	return fmt.Sprintf("repoint %s to a configured provider (e.g. `kopos config set %s <provider>/<model>`), or add the missing [providers.%s] entry so the reference resolves", r.Field, r.Field, r.Provider)
+	return fmt.Sprintf("repoint %s to a configured provider (e.g. `roboticus config set %s <provider>/<model>`), or add the missing [providers.%s] entry so the reference resolves", r.Field, r.Field, r.Provider)
 }
 
 // ConfigApplyResult is the typed Detail of a config domain APPLY: the repairs

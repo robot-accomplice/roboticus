@@ -6,7 +6,7 @@ import "testing"
 
 // The generation gate tests whether output DERIVED FROM THE PROMPT, not whether a model can spell.
 //
-// THE DEFECT THIS PINS, from a real run. "kopos" is a neologism no tokenizer holds as one
+// THE DEFECT THIS PINS, from a real run. "roboticus" is a neologism no tokenizer holds as one
 // token. A 1.5B answered "kopoz", one substituted character, and the gate concluded the host
 // had "never passed generation validation" and fell back, taking a working model offline. Exact
 // matching measures spelling of an invented proper noun; the property the gate exists for is
@@ -22,11 +22,11 @@ func TestEvaluateSidecarGenerationProbe_AcceptsANearMissAndStillRejectsGarbage(t
 		content string
 		live    bool
 	}{
-		{"exact", "kopos", true},
+		{"exact", "roboticus", true},
 		{"THE OBSERVED FAILURE: one substituted character", "kopoz", true},
 		{"a dropped character", "kops", true},
-		{"embedded in a sentence, as instructed-but-chatty models do", "Sure! kopos", true},
-		{"case and punctuation are not the model's fault", "Kopos.", true},
+		{"embedded in a sentence, as instructed-but-chatty models do", "Sure! roboticus", true},
+		{"case and punctuation are not the model's fault", "Roboticus.", true},
 
 		{"a dead or wrong-endpoint host says something unrelated", "hello there", false},
 		{"an embedding-only build returns numbers", "0.0123 0.9981 0.4412", false},

@@ -30,7 +30,7 @@ func groundingEvents(pc *pipelineContext) []turndiag.TurnDiagnosticEvent {
 // a grounded turn, not from the model guessing a common default.
 func TestGroundProductKnowledge_GrantedPassageReachesTheSession(t *testing.T) {
 	granted := productknowledge.Grounding{
-		Text:  "[Source-backed Kopos documentation, docs/wiki/Local-Models-And-Hosting.md]\n... pass floor of `0.50` ...",
+		Text:  "[Source-backed Roboticus documentation, docs/wiki/Local-Models-And-Hosting.md]\n... pass floor of `0.50` ...",
 		Best:  productknowledge.Passage{Path: "docs/wiki/Local-Models-And-Hosting.md", Text: "... pass floor of `0.50` ..."},
 		Score: 0.845, Threshold: 0.82, Candidates: 4, Reason: "best passage at or above threshold",
 	}

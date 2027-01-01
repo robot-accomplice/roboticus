@@ -66,7 +66,7 @@ func TestImageSnapProvider_PermissionDenied(t *testing.T) {
 	for _, want := range []string{
 		"imagesnap camera permission denied",
 		"macOS grants Camera permission to the launching application",
-		"terminal, IDE, or agent app that started Kopos",
+		"terminal, IDE, or agent app that started Roboticus",
 		script,
 		"default",
 	} {

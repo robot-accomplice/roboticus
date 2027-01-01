@@ -139,7 +139,7 @@ func renderExerciseReport(report llm.ExerciseReport, scorecard, previousScorecar
 				rows = append(rows, []string{model})
 			}
 			cmdutil.OutputTable([]string{"Model"}, rows)
-			_ = printBenchmarkField(os.Stdout, "Suggested command", "kopos models remove <model>")
+			_ = printBenchmarkField(os.Stdout, "Suggested command", "roboticus models remove <model>")
 			fmt.Println()
 		}
 	}

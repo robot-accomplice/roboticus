@@ -20,7 +20,7 @@ func deviceKeystoreOrNil(ks *keystore.Keystore) db.DeviceKeystore {
 	return ks
 }
 
-// GetRuntimeInFlight returns active in-flight turns so operators and `kopos daemon inflight`
+// GetRuntimeInFlight returns active in-flight turns so operators and `roboticus daemon inflight`
 // can inspect running work before triggering a restart (KOP-397).
 func GetRuntimeInFlight(listFn func() []map[string]any) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

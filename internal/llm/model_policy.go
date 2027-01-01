@@ -57,7 +57,7 @@ func ValidModelPolicyReasonCodes() []string {
 
 // Model-policy source values (C3 single source). These are the sources the
 // runtime actually WRITES onto a policy/decision: configured_policy (from
-// kopos.toml policy map), persisted_policy (from the DB policy repo via
+// roboticus.toml policy map), persisted_policy (from the DB policy repo via
 // MergeModelPolicies), and default (synthesized for a model with no policy in
 // EffectiveModelPolicy). This set is the single source for the UI/API schema
 // (configstate knownEnums models.policy source). It replaces the old configstate

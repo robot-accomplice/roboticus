@@ -123,8 +123,8 @@ func TestDashboardHandler_ContainsKopos(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 
 	body := rec.Body.String()
-	if !strings.Contains(body, "Kopos") {
-		t.Error("dashboard should contain 'Kopos' branding")
+	if !strings.Contains(body, "Roboticus") {
+		t.Error("dashboard should contain 'Roboticus' branding")
 	}
 }
 

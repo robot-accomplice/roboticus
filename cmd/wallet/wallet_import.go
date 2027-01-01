@@ -19,11 +19,11 @@ var walletImportCmd = &cobra.Command{
 	Use:   "import",
 	Short: "Import your own wallet private key (self-custody)",
 	Long: `Import a user-supplied secp256k1 private key so the agent signs from YOUR
-wallet rather than a kopos-generated one.
+wallet rather than a roboticus-generated one.
 
 The key is read from a file (--key-file) or piped via stdin, never from the
 command line, so it is not written to your shell history. It is stored encrypted
-with a keystore-managed passphrase. kopos keeps no copy of your key beyond
+with a keystore-managed passphrase. roboticus keeps no copy of your key beyond
 the encrypted file at wallet.path.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := cmdutil.LoadConfig()
@@ -58,7 +58,7 @@ the encrypted file at wallet.path.`,
 		}
 		cmdutil.PrintOK("imported: the agent will sign from your wallet")
 		cmdutil.PrintNote("address: %s", w.Address())
-		cmdutil.PrintNote("self-custody: kopos stores only the encrypted key at %s", cfg.Wallet.Path)
+		cmdutil.PrintNote("self-custody: roboticus stores only the encrypted key at %s", cfg.Wallet.Path)
 		return nil
 	},
 }

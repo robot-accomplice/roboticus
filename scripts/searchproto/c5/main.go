@@ -7,7 +7,7 @@
 // from the store copy named in the baseline into a vec0 table, then answers every baseline query
 // vector and compares its top-k with the exact top-k of the C3 leg.
 //
-//	go run . -baseline ~/.kopos/eval/searchproto/baseline-100x.json -db ~/.kopos/eval/searchproto/c5-100x.db
+//	go run . -baseline ~/.roboticus/eval/searchproto/baseline-100x.json -db ~/.roboticus/eval/searchproto/c5-100x.db
 package main
 
 import (

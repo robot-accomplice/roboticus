@@ -36,11 +36,11 @@ import (
 
 var cfgFile string
 
-// rootCmd is the base command for kopos.
+// rootCmd is the base command for roboticus.
 var rootCmd = &cobra.Command{
-	Use:   "kopos",
-	Short: "Kopos: autonomous agent runtime",
-	Long:  `Kopos is an autonomous agent runtime with multi-channel chat, LLM orchestration, memory, and tool execution.`,
+	Use:   "roboticus",
+	Short: "Roboticus: autonomous agent runtime",
+	Long:  `Roboticus is an autonomous agent runtime with multi-channel chat, LLM orchestration, memory, and tool execution.`,
 }
 
 const (
@@ -62,7 +62,7 @@ func Execute() {
 	// target — it never returns on that path. For a normal CLI invocation, and
 	// on every non-Linux platform, it is a no-op. It MUST run before cobra
 	// parses/dispatches so a confined child peels off into its target instead of
-	// re-running kopos. See internal/security.HandleLandlockReexec.
+	// re-running roboticus. See internal/security.HandleLandlockReexec.
 	security.HandleLandlockReexec()
 
 	configureRootCommandGroups()
@@ -214,8 +214,8 @@ func initConfig() {
 	// Track which config search path the operator actually got so we can
 	// log it explicitly. The pre-v1.0.6 behavior silently swallowed
 	// ConfigFileNotFoundError and fell through to DefaultConfig, which
-	// produced the rogue ambient `~/.kopos/kopos.db` whenever
-	// viper couldn't find kopos.toml (sudo invocations that reset
+	// produced the rogue ambient `~/.roboticus/roboticus.db` whenever
+	// viper couldn't find roboticus.toml (sudo invocations that reset
 	// HOME, scripts that don't propagate env, etc.). Operators had no
 	// way to spot this from the CLI output — the daemon just silently
 	// opened the wrong DB.
@@ -229,14 +229,14 @@ func initConfig() {
 	case cfgFile != "":
 		viper.SetConfigFile(cfgFile)
 		searchSource = "--config flag: " + cfgFile
-	case os.Getenv("KOPOS_CONFIG") != "":
-		envCfg := os.Getenv("KOPOS_CONFIG")
+	case os.Getenv("ROBOTICUS_CONFIG") != "":
+		envCfg := os.Getenv("ROBOTICUS_CONFIG")
 		viper.SetConfigFile(envCfg)
-		searchSource = "KOPOS_CONFIG env: " + envCfg
+		searchSource = "ROBOTICUS_CONFIG env: " + envCfg
 	case profileName() != "":
 		// A profile (installed via `apps install`) lives at its own isolated
-		// config under <configDir>/profiles/<name>/kopos.toml. An explicit
-		// --config / KOPOS_CONFIG above always wins over --profile.
+		// config under <configDir>/profiles/<name>/roboticus.toml. An explicit
+		// --config / ROBOTICUS_CONFIG above always wins over --profile.
 		name := profileName()
 		// Record the INSTANCE root before the profile's own config becomes the loaded
 		// config. ConfigDir() is still the instance root here, because
@@ -244,15 +244,15 @@ func initConfig() {
 		// the only point in the process that knows both the instance root and the
 		// profile name, so core.ProfilesRoot() can stay correct for every later caller.
 		core.SetInstanceConfigDir(core.ConfigDir())
-		profileCfg := filepath.Join(core.ProfilesRoot(), name, "kopos.toml")
+		profileCfg := filepath.Join(core.ProfilesRoot(), name, "roboticus.toml")
 		viper.SetConfigFile(profileCfg)
 		searchSource = "--profile " + name + ": " + profileCfg
 	default:
 		configDir := core.ConfigDir()
 		viper.AddConfigPath(configDir)
-		viper.SetConfigName("kopos")
+		viper.SetConfigName("roboticus")
 		viper.SetConfigType("toml")
-		searchSource = "search path: " + filepath.Join(configDir, "kopos.toml")
+		searchSource = "search path: " + filepath.Join(configDir, "roboticus.toml")
 	}
 
 	// Seed viper with the built-in defaults BEFORE reading any file, so a run with no config file
@@ -269,7 +269,7 @@ func initConfig() {
 	// defaults rather than a hand-listed copy here that drifts from it.
 	seedViperDefaults(core.DefaultConfig())
 
-	viper.SetEnvPrefix("KOPOS")
+	viper.SetEnvPrefix("ROBOTICUS")
 	viper.AutomaticEnv()
 	// Record the env and flag overrides before the file is read, so both the file branch and
 	// the no-file branch below boot with them and every hot reload re-applies them (KOP-437).
@@ -280,15 +280,15 @@ func initConfig() {
 			// Loud warning: the operator ran a CLI verb that needs
 			// config, but no config file was found. Falling back to
 			// built-in defaults will cause the daemon to open
-			// ~/.kopos/kopos.db rather than the configured
+			// ~/.roboticus/roboticus.db rather than the configured
 			// state.db, plant ambient empty stubs in workspace/, and
-			// generally look like the wrong kopos is running.
+			// generally look like the wrong roboticus is running.
 			// Surfacing this loudly is the only way the operator can
 			// catch the silent-default failure mode that produced the
 			// v1.0.5 rogue-DB report.
 			fmt.Fprintf(os.Stderr,
-				"warning: no kopos config file found (%s); using built-in defaults, this is likely not what you want.\n"+
-					"  Run `kopos init` to create one, or pass --config / set KOPOS_CONFIG to point at an existing file.\n",
+				"warning: no roboticus config file found (%s); using built-in defaults, this is likely not what you want.\n"+
+					"  Run `roboticus init` to create one, or pass --config / set ROBOTICUS_CONFIG to point at an existing file.\n",
 				searchSource)
 			// Also record on the system-warnings surface so the
 			// dashboard banner and bootStepWarn paths can pick it
@@ -298,8 +298,8 @@ func initConfig() {
 			core.AddSystemWarning(core.SystemWarning{
 				Code:     core.WarningCodeConfigDefaultsUsed,
 				Title:    "No config file loaded, running on built-in defaults",
-				Detail:   "Searched: " + searchSource + ". Without a config file, the daemon will open the default database (~/.kopos/kopos.db) and run with the default agent identity, which is almost certainly not the runtime you intended.",
-				Remedy:   "Run `kopos init` to create a config, or pass --config / set KOPOS_CONFIG to point at an existing file.",
+				Detail:   "Searched: " + searchSource + ". Without a config file, the daemon will open the default database (~/.roboticus/roboticus.db) and run with the default agent identity, which is almost certainly not the runtime you intended.",
+				Remedy:   "Run `roboticus init` to create a config, or pass --config / set ROBOTICUS_CONFIG to point at an existing file.",
 				Severity: core.SystemWarningSeverityHigh,
 			})
 		} else {
@@ -309,9 +309,9 @@ func initConfig() {
 	}
 	// Record the resolved config file so every config WRITE (ApplyConfigPatch and all
 	// callers built on core.ConfigFilePath) targets the running instance's config —
-	// not the hardcoded ~/.kopos default. Without this, a daemon started with
-	// --config / KOPOS_CONFIG / --profile loads the right config but writes patches
-	// (catalog install, enable/disable, settings save) to ~/.kopos, leaking across
+	// not the hardcoded ~/.roboticus default. Without this, a daemon started with
+	// --config / ROBOTICUS_CONFIG / --profile loads the right config but writes patches
+	// (catalog install, enable/disable, settings save) to ~/.roboticus, leaking across
 	// instances (a dev daemon could mutate the production config).
 	if used := viper.ConfigFileUsed(); used != "" {
 		core.SetConfigFilePathOverride(used)
@@ -322,12 +322,12 @@ func initConfig() {
 }
 
 // profileName returns the selected profile name from the --profile flag or the
-// KOPOS_PROFILE env var (empty if neither is set).
+// ROBOTICUS_PROFILE env var (empty if neither is set).
 func profileName() string {
 	if p := strings.TrimSpace(viper.GetString("profile")); p != "" {
 		return p
 	}
-	return strings.TrimSpace(os.Getenv("KOPOS_PROFILE"))
+	return strings.TrimSpace(os.Getenv("ROBOTICUS_PROFILE"))
 }
 
 // loadConfig unmarshals viper config into a core.Config struct.
@@ -343,7 +343,7 @@ func initLogger() {
 	// inherit) ERR/WARN/INFO lines that corrupt progress spinners and the
 	// full-screen terminal UI (an LLM-provider-failure ERR row stomped a soak
 	// progress line; the TUI rendered raw log rows into its viewport). Route
-	// them to a file in Server.LogDir instead; the `kopos logs` command
+	// them to a file in Server.LogDir instead; the `roboticus logs` command
 	// reads that same directory back. One-shot CLI commands keep stderr — their
 	// intentional output goes through cmdutil/print helpers, not this logger,
 	// and they run quiet (level=error) anyway.
@@ -362,14 +362,14 @@ func initLogger() {
 		core.ConfigureLogger(nil, format)
 	}
 
-	// Log level priority: KOPOS_LOG_LEVEL env var (any command) > the rule
+	// Log level priority: ROBOTICUS_LOG_LEVEL env var (any command) > the rule
 	// below. Structured logs are NOT the CLI's output channel — interactive
 	// commands render their own themed output — so only the terminal-owning
 	// processes (`serve`, `tui`) log at the configured level, and only because
 	// their logs now go to a FILE (never the terminal). Every one-shot command
 	// runs quiet, so daemon internals (migrations, store warnings, shutdown
 	// noise) don't vomit raw JSON log lines into command output.
-	level := os.Getenv("KOPOS_LOG_LEVEL")
+	level := os.Getenv("ROBOTICUS_LOG_LEVEL")
 	if level == "" {
 		if ownsTerminal() {
 			level = viper.GetString("agent.log_level")
@@ -383,11 +383,11 @@ func initLogger() {
 	core.SetLogLevel(level)
 }
 
-// resolveLogFormat selects the log encoding: KOPOS_LOG_FORMAT env var >
+// resolveLogFormat selects the log encoding: ROBOTICUS_LOG_FORMAT env var >
 // agent.log_format config > console default. A service-installed daemon can set
 // json so its logs are aggregator/jq-friendly; interactive use stays console.
 func resolveLogFormat() string {
-	if f := os.Getenv("KOPOS_LOG_FORMAT"); f != "" {
+	if f := os.Getenv("ROBOTICUS_LOG_FORMAT"); f != "" {
 		return f
 	}
 	if f := viper.GetString("agent.log_format"); f != "" {
@@ -397,7 +397,7 @@ func resolveLogFormat() string {
 }
 
 // isDaemonInvocation reports whether this process is the long-running daemon
-// (`kopos serve`, which is also what the installed service runs) versus an
+// (`roboticus serve`, which is also what the installed service runs) versus an
 // interactive CLI command. The daemon logs at the configured level; CLI commands
 // run quiet.
 func isDaemonInvocation() bool {
@@ -423,7 +423,7 @@ func ownsTerminal() bool {
 // file sink instead of stderr. That is needed ONLY when this process both owns the
 // terminal (serve/tui) AND is actually attached to a live terminal: a log line only
 // stomps a UI when there is a live UI to stomp. A daemon whose stderr is a captured
-// pipe/file — a service manager, `kopos serve | tee`, or the behavioral-soak
+// pipe/file — a service manager, `roboticus serve | tee`, or the behavioral-soak
 // harness that reads the server's output — is NOT stomping anything, so its logs
 // must stay on stderr where the consumer can capture them. Diverting them to a file
 // there silently strips operational logs from every captured-serve consumer (it

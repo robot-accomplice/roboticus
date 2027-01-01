@@ -13,8 +13,8 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.Server.Bind != DefaultServerBind {
 		t.Errorf("default bind = %q, want %q", cfg.Server.Bind, DefaultServerBind)
 	}
-	if cfg.Agent.Name != "kopos" {
-		t.Errorf("default agent name = %q, want %q", cfg.Agent.Name, "kopos")
+	if cfg.Agent.Name != "roboticus" {
+		t.Errorf("default agent name = %q, want %q", cfg.Agent.Name, "roboticus")
 	}
 	if cfg.Database.Path == "" {
 		t.Error("default database path should not be empty")

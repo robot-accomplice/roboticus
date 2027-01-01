@@ -426,7 +426,7 @@ func (p *Pipeline) SetAgencyChat(c botcmd.AgencyChat) {
 
 // InFlightTurns returns snapshots of every currently active (pending or running)
 // turn tracked by the pipeline, used by shutdown drain logging and the CLI
-// `kopos daemon inflight` command (KOP-397).
+// `roboticus daemon inflight` command (KOP-397).
 func (p *Pipeline) InFlightTurns() []*inflight.Task {
 	if p == nil || p.inflight.Tasks == nil {
 		return nil

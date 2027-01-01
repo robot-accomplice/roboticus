@@ -10,7 +10,7 @@ import (
 // mergeProviderDefaults backfilled eleven provider fields without this one. Any install
 // that already declared [providers.moonshot] therefore kept an empty behavior block and
 // never saw fixed_temperature_models, so the conformance was inert on exactly the configs
-// that exist in the field. Both ~/.kopos and ~/.kopos-dev carried the empty block.
+// that exist in the field. Both ~/.roboticus and ~/.roboticus-dev carried the empty block.
 //
 // This is the third time a bundled Behavior field has been added without a backfill (the
 // embedding fields at config_loader.go record the second), which is why the assertions
@@ -66,7 +66,7 @@ func TestMergeBundledProviders_FixedTemperatureMergesPerModel(t *testing.T) {
 // path the daemon and the watcher use, and a backfill that only works in memory would still
 // leave a running daemon unconformed.
 func TestLoadEffectiveConfigFromFile_MergesFixedTemperatureModels(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	content := "agent.id = \"test-id\"\nagent.name = \"test-agent\"\n\n" +
 		"[providers.moonshot]\nurl = \"https://api.moonshot.ai\"\nformat = \"openai\"\n"
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {

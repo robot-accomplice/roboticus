@@ -1,4 +1,4 @@
-// Package packcmd is the `kopos pack` CLI surface: it inspects and updates the
+// Package packcmd is the `roboticus pack` CLI surface: it inspects and updates the
 // product-knowledge pack (the agent's reference knowledge) independently of a binary
 // upgrade, so the running agent's knowledge can be refreshed on its own cadence.
 package packcmd
@@ -19,8 +19,8 @@ func Commands() []*cobra.Command {
 		Use:   "pack",
 		Short: "Manage the product-knowledge pack (the agent's reference knowledge)",
 		Long: "The product-knowledge pack is the source-backed knowledge the agent searches to " +
-			"answer questions about Kopos (configuration, capabilities, operations). It is versioned " +
-			"and delivered independently of the binary release, so `kopos pack update` can refresh it " +
+			"answer questions about Roboticus (configuration, capabilities, operations). It is versioned " +
+			"and delivered independently of the binary release, so `roboticus pack update` can refresh it " +
 			"without a full upgrade.",
 	}
 	pack.AddCommand(newStatusCmd(), newUpdateCmd())
@@ -38,7 +38,7 @@ func newStatusCmd() *cobra.Command {
 			dir := packDir()
 			v := packupdate.InstalledVersion(dir)
 			if v == "" {
-				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "No product-knowledge pack installed at %s.\nRun `kopos pack update` to fetch it.\n", dir)
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "No product-knowledge pack installed at %s.\nRun `roboticus pack update` to fetch it.\n", dir)
 				return nil
 			}
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Product-knowledge pack %s installed at %s.\n", v, dir)
@@ -69,7 +69,7 @@ func newUpdateCmd() *cobra.Command {
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Product-knowledge pack already at %s (reinstalled).\n", to)
 				return nil
 			}
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Product-knowledge pack updated: %s -> %s.\nRestart the daemon (`kopos daemon stop` then start) to load it.\n", orNone(from), to)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Product-knowledge pack updated: %s -> %s.\nRestart the daemon (`roboticus daemon stop` then start) to load it.\n", orNone(from), to)
 			return nil
 		},
 	}

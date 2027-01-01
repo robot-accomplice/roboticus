@@ -221,8 +221,8 @@ func TestA2AHello(t *testing.T) {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 	body := jsonBody(t, rec)
-	if body["name"] != "kopos" {
-		t.Errorf("name = %v, want kopos", body["name"])
+	if body["name"] != "roboticus" {
+		t.Errorf("name = %v, want roboticus", body["name"])
 	}
 	// The card must report the running build, not a literal: it said "0.1.0" for every release.
 	if body["version"] != version.Version {

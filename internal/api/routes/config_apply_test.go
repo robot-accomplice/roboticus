@@ -17,7 +17,7 @@ func newConfigApplyTestHandler(t *testing.T) http.HandlerFunc {
 	testutil.SetHome(t, home)
 	cfg := core.DefaultConfig()
 	store := testutil.TempStore(t)
-	return ConfigApply(&cfg, store, filepath.Join(home, ".kopos", "kopos.toml"))
+	return ConfigApply(&cfg, store, filepath.Join(home, ".roboticus", "roboticus.toml"))
 }
 
 func TestConfigApply_ValidSection(t *testing.T) {
@@ -70,7 +70,7 @@ func TestConfigApply_AgencyAuthorityMutationRejected(t *testing.T) {
 
 	body := strings.NewReader(`{"section":"agency","values":{"enabled":true,"agency_level":"aggressive","autonomy_level":"never_ask_not_recommended"}}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/config/apply", body)
-	req.Header.Set("X-Kopos-Confirm-Unsafe", "true")
+	req.Header.Set("X-Roboticus-Confirm-Unsafe", "true")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 

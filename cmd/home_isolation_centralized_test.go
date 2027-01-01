@@ -101,7 +101,7 @@ func TestHomeIsolationIsCentralized(t *testing.T) {
 	if len(offenders) > 0 {
 		t.Errorf("%d test site(s) redirect home by hand instead of through the centralized helper.\n"+
 			"Setting HOME is a SILENT NO-OP on Windows, so these tests write to the developer's REAL\n"+
-			"home (~/.kopos: config, wallet, keystore, state.db) while looking isolated.\n"+
+			"home (~/.roboticus: config, wallet, keystore, state.db) while looking isolated.\n"+
 			"Use testutil.SetHome(t, dir), or setHome(t, dir) inside internal/core.\nSites:\n  %s",
 			len(offenders), strings.Join(offenders, "\n  "))
 	}

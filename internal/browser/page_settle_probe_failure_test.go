@@ -15,7 +15,7 @@ import "testing"
 // and returns Success with whatever is there -- for an unhydrated document that is a shell, and the
 // agent is handed {title, text:"", elements:[]} labelled status=success.
 //
-// Recorded (kopos.db): 11 of 112 browser_read_page calls returned exactly that shell, e.g.
+// Recorded (roboticus.db): 11 of 112 browser_read_page calls returned exactly that shell, e.g.
 //
 //	{"url":"https://www.example-target.test/en/","title":"Search on example-target.test, a listings portal
 //	 for a market","text":"","elements":[]}   status=success   duration_ms=14

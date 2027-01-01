@@ -1,4 +1,4 @@
-// Command factproto extracts facts from a COPY of a Kopos store, for the fact extraction model
+// Command factproto extracts facts from a COPY of a Roboticus store, for the fact extraction model
 // bake-off (docs/decisions/2026-12-09-fact-extraction-model.md, decision A of the dreaming plan).
 //
 // WHY one harness for every candidate. The bake-off compares models, not prompts: every model
@@ -15,7 +15,7 @@
 //
 // Run it only on a copy: it writes to the store.
 //
-//	go run ./scripts/factproto -config ~/.kopos/eval/factproto/c4/kopos.toml \
+//	go run ./scripts/factproto -config ~/.roboticus/eval/factproto/c4/roboticus.toml \
 //	  -endpoint http://127.0.0.1:8092/v1/chat/completions -candidate c4 -log c4/extract.jsonl
 package main
 
@@ -76,7 +76,7 @@ type logLine struct {
 }
 
 func main() {
-	cfgPath := flag.String("config", "", "kopos.toml of the store copy")
+	cfgPath := flag.String("config", "", "roboticus.toml of the store copy")
 	endpoint := flag.String("endpoint", "", "OpenAI-compatible chat completions URL; empty with -mode sentences")
 	mode := flag.String("mode", "model", "model | sentences | curation | sources | durability | corrections")
 	candidate := flag.String("candidate", "", "candidate id, recorded on every log line")
@@ -89,7 +89,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	live, _ := filepath.Abs(filepath.Join(os.Getenv("HOME"), ".kopos", "state.db"))
+	live, _ := filepath.Abs(filepath.Join(os.Getenv("HOME"), ".roboticus", "state.db"))
 	if p, _ := filepath.Abs(cfg.Database.Path); p == live {
 		fail(fmt.Errorf("refusing to write to the live store: %s", p))
 	}

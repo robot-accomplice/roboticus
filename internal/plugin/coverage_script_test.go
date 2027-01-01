@@ -365,15 +365,15 @@ func TestScriptPlugin_ExecuteTool_WithEnv(t *testing.T) {
 		t.Error("CUSTOM_VAR should be in environment")
 	}
 
-	// Also check KOPOS_INPUT is set.
+	// Also check ROBOTICUS_INPUT is set.
 	foundInput := false
 	for _, e := range capturedEnv {
-		if strings.HasPrefix(e, "KOPOS_INPUT=") {
+		if strings.HasPrefix(e, "ROBOTICUS_INPUT=") {
 			foundInput = true
 		}
 	}
 	if !foundInput {
-		t.Error("KOPOS_INPUT should be in environment")
+		t.Error("ROBOTICUS_INPUT should be in environment")
 	}
 }
 

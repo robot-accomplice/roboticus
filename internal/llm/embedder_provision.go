@@ -26,9 +26,9 @@ const (
 )
 
 // BundledRuntimeName is the provider name of the bundled inference runtime -- the llama.cpp server
-// kopos ships and manages itself. The bundled chat and embedder models are presented exactly
+// roboticus ships and manages itself. The bundled chat and embedder models are presented exactly
 // like any other provider's models: the provider name plus the REAL model file, with no
-// bundled-only alias, shortcut, or label. So `kopos models list` and the exercise/provision
+// bundled-only alias, shortcut, or label. So `roboticus models list` and the exercise/provision
 // surfaces read "bundled-llama.cpp / <model-file>" the same way an Ollama model reads
 // "ollama / <model>" -- the loaded model stays unambiguous and coherent if the user switches runners.
 //
@@ -53,7 +53,7 @@ var pullHTTPClient = &http.Client{
 // CLI to print and by the API route to log/stream). It errors when the resolved
 // provider is not a local Ollama-style endpoint or has no embedding model — cloud
 // embedders need no pull. It is the shared implementation behind both
-// `kopos models provision-embedder` and POST /api/models/provision-embedder.
+// `roboticus models provision-embedder` and POST /api/models/provision-embedder.
 func EnsureEmbeddingModel(ctx context.Context, cfg *core.Config, onStatus func(string)) (provider, model string, err error) {
 	name := SelectEmbeddingProvider(cfg)
 	if name == "" {

@@ -44,7 +44,7 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 
 	agentName := d.cfg.Agent.Name
 	if agentName == "" {
-		agentName = "Kopos"
+		agentName = "Roboticus"
 	}
 
 	// Group participation gate: in a group, the bot is a quiet participant that only

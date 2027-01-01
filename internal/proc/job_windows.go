@@ -21,7 +21,7 @@ const jobObjectAccess = windows.PROCESS_SET_QUOTA | windows.PROCESS_TERMINATE
 // once and deliberately never closed: it closes only when the daemon PROCESS
 // exits, and JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE makes that handle-close
 // terminate every child still assigned to it. That is the backstop for the
-// abrupt path — `kopos daemon stop` on Windows escalates to TerminateProcess,
+// abrupt path — `roboticus daemon stop` on Windows escalates to TerminateProcess,
 // which runs no graceful shutdown, so the per-child context-cancel kill in
 // killOnCancel never fires and the supervised sidecars (llama-server) would
 // otherwise be orphaned and keep libomp140.x86_64.dll locked past daemon exit.

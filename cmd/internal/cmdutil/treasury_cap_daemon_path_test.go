@@ -8,10 +8,10 @@ import (
 	"github.com/spf13/viper"
 )
 
-// `kopos serve` loads config through LoadConfig here, NOT through core's parser, so it
+// `roboticus serve` loads config through LoadConfig here, NOT through core's parser, so it
 // needs the same post-parse heal. It did not have it.
 //
-// `kopos config init` writes ONLY the alias names (daily_cap / transfer_limit). Unhealed,
+// `roboticus config init` writes ONLY the alias names (daily_cap / transfer_limit). Unhealed,
 // those stay inert and the ENFORCED fields keep their defaults -- $2000/day and $500/hour
 // -- so an operator who accepted the generated config and set $5/$1 had 400x and 500x
 // those limits applied to irreversible, signed on-chain authorizations, while `wallet
@@ -21,8 +21,8 @@ import (
 // This asserts through the path the daemon actually takes.
 func TestDaemonConfigLoadHealsTreasuryCapAliases(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "kopos.toml")
-	// Only the aliases, exactly as `kopos config init` writes them.
+	path := filepath.Join(dir, "roboticus.toml")
+	// Only the aliases, exactly as `roboticus config init` writes them.
 	if err := os.WriteFile(path, []byte("[treasury]\ndaily_cap = 5.0\ntransfer_limit = 1.0\n"), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}

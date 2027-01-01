@@ -80,7 +80,7 @@ func TestBundledSidecarRegistry_EveryEntryIsWellFormed(t *testing.T) {
 		seen[key] = true
 
 		// The name rule branches on what the entry actually is. A bundled ENGINE must read as
-		// `bundled-<engine>.cpp`, the prefix asserting it came WITH kopos and is not the
+		// `bundled-<engine>.cpp`, the prefix asserting it came WITH roboticus and is not the
 		// operator's own install. An OS-HELPER (OSHelper) must NOT read that way: it ships no bundled
 		// engine, so a bundled-<engine>.cpp name would falsely claim one - the exact false attribution
 		// the transparency principle forbids. Both are real assertions; neither is a loosening.
@@ -91,7 +91,7 @@ func TestBundledSidecarRegistry_EveryEntryIsWellFormed(t *testing.T) {
 			}
 		} else if !strings.HasPrefix(s.Name, "bundled-") || !strings.HasSuffix(s.Name, ".cpp") {
 			t.Errorf("%s: friendly name %q is not `bundled-<engine>.cpp`. The prefix asserts that this came WITH "+
-				"kopos and is not the operator's own install of the engine; a name that does not say so cannot "+
+				"roboticus and is not the operator's own install of the engine; a name that does not say so cannot "+
 				"tell the two apart in a transcript or a log line.", key, s.Name)
 		}
 		for _, req := range Requirements {
@@ -180,7 +180,7 @@ func TestBundledSidecarRegistry_CoversEverySupervisedSidecar(t *testing.T) {
 	}
 	if len(unregistered) > 0 {
 		t.Errorf("these supervised sidecars are absent from the bundled-sidecar registry:\n  %s\n\n"+
-			"A process kopos ships and supervises owes all nine requirements. Add it to Bundled with its "+
+			"A process roboticus ships and supervises owes all nine requirements. Add it to Bundled with its "+
 			"evidence, or record the exemptions it cannot satisfy; shipping one unregistered is how the first "+
 			"three came to obey different rules.", strings.Join(unregistered, "\n  "))
 	}

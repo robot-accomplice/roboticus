@@ -14,7 +14,7 @@ import (
 )
 
 // KOP-201. A request larger than the model's context window must be refused BEFORE it is
-// dispatched. Recorded failure, ~/.kopos/state.db turn_diagnostic_events, turn
+// dispatched. Recorded failure, ~/.roboticus/state.db turn_diagnostic_events, turn
 // 0b059fbf0e0c43c7ba909d0075e5bf5e:
 //
 //	{"error":{"code":400,"message":"request (549666 tokens) exceeds the available context size

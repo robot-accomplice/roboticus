@@ -91,7 +91,7 @@ func NewModelWithRunner(runner Runner) Model {
 // Init starts the TUI with initial commands.
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(
-		tea.SetWindowTitle("kopos"),
+		tea.SetWindowTitle("roboticus"),
 		m.createSession(),
 	)
 }

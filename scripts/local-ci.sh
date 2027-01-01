@@ -23,7 +23,7 @@ ci_strip_python_shim
 # One run at a time on this machine. Two concurrent runs share the CPU, and the race suites then
 # hit their timeouts (internal/db reached its 45m limit under load). A second run waits here.
 # mkdir is atomic and macOS has no flock. A lock whose holder PID is dead is stale: take it over.
-lock="${KOPOS_LOCAL_CI_LOCK:-/tmp/kopos-local-ci.lock}"
+lock="${ROBOTICUS_LOCAL_CI_LOCK:-/tmp/roboticus-local-ci.lock}"
 until mkdir "$lock" 2>/dev/null; do
   holder=$(cat "$lock/pid" 2>/dev/null)
   if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
@@ -32,12 +32,12 @@ until mkdir "$lock" 2>/dev/null; do
     continue
   fi
   echo "waiting: local CI PID ${holder:-unknown} holds $lock ($(date +%H:%M:%S))"
-  sleep "${KOPOS_LOCAL_CI_LOCK_POLL:-30}"
+  sleep "${ROBOTICUS_LOCAL_CI_LOCK_POLL:-30}"
 done
 echo $$ >"$lock/pid"
 
 # Per-run scratch, so one run's output and binaries never overwrite another's (for example a
-# run with its own KOPOS_LOCAL_CI_LOCK).
+# run with its own ROBOTICUS_LOCAL_CI_LOCK).
 work=$(mktemp -d) || { rm -rf "$lock"; exit 1; }
 
 # A failed step keeps its FULL output, in a directory that survives the run. The
@@ -81,17 +81,17 @@ step "architecture"            go test -run TestArchitecture ./internal/api/
 # Dashboard browser tests need Chrome (docs/decisions/2026-12-16-dashboard-browser-tests.md).
 # The vet step always runs, so the tagged file still builds on a host without Chrome.
 step "lint: go vet (browser tag)" go vet -tags browser ./internal/api/
-if [ -n "${KOPOS_CHROME:-}" ] || [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] \
+if [ -n "${ROBOTICUS_CHROME:-}" ] || [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] \
    || command -v google-chrome >/dev/null || command -v chromium >/dev/null || command -v chromium-browser >/dev/null; then
   step "browser: dashboard"    go test -tags browser -run '^TestBrowser_' -count=1 -timeout 10m ./internal/api/
 else
-  echo "    SKIP  browser: dashboard (no Chrome found; set KOPOS_CHROME to its binary)"
+  echo "    SKIP  browser: dashboard (no Chrome found; set ROBOTICUS_CHROME to its binary)"
 fi
-step "build: linux/amd64" env CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$work/kopos-linux-amd64" .
+step "build: linux/amd64" env CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$work/roboticus-linux-amd64" .
 for t in linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
-  step "cross-compile: $t" env CGO_ENABLED=0 GOOS="${t%%/*}" GOARCH="${t#*/}" go build -trimpath -o "$work/kopos-xc" .
+  step "cross-compile: $t" env CGO_ENABLED=0 GOOS="${t%%/*}" GOARCH="${t#*/}" go build -trimpath -o "$work/roboticus-xc" .
 done
-step "build: host + binary runs" bash -c "go build -trimpath -o '$work/kopos-host' . && '$work/kopos-host' version"
+step "build: host + binary runs" bash -c "go build -trimpath -o '$work/roboticus-host' . && '$work/roboticus-host' version"
 step "security: govulncheck"   govulncheck ./...
 echo
 if [ "$fail" -eq 0 ]; then echo "LOCAL CI: ALL PASS"; else echo "LOCAL CI: FAILURES ABOVE"; fi

@@ -44,7 +44,7 @@ var detritusNames = []string{
 // no extension) so a false positive is impossible.
 var legitNames = []string{
 	"note.md",
-	"kopos.toml",
+	"roboticus.toml",
 	"data.parquet",     // unknown extension — must not be flagged
 	"LICENSE",          // no extension — must not be flagged
 	"archive.tmpx",     // ".tmpx" is NOT ".tmp" — whole-suffix match only

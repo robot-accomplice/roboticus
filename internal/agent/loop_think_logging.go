@@ -18,7 +18,7 @@ import (
 //
 // v1.0.6: turn-by-turn instrumentation. Pre-v1.0.6 these log
 // lines existed at DEBUG level without content snippets, so an
-// operator watching live `kopos serve` couldn't see WHICH
+// operator watching live `roboticus serve` couldn't see WHICH
 // specific user message reached the model on a given turn.
 // That made the empty-prompt bug (where the user's request was
 // being silently dropped from the LLM context due to budget

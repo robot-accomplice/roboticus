@@ -124,7 +124,7 @@ func hasWarn(fs []Finding, check string) bool {
 // TestAuditPosture_BindAddressClassification pins the bind finding against the two defects the
 // old hand-rolled switch had. "::" (IPv6 all-interfaces) fell into the "specific IP" branch and was
 // reported OK, so an exposed daemon passed the audit. Any hostname that was not an IP literal fell
-// into the default branch and was labelled "(loopback)", so "kopos.example.com" read as safe.
+// into the default branch and was labelled "(loopback)", so "roboticus.example.com" read as safe.
 // The exposure warning reads the same all-interfaces decision, so it is pinned here too.
 func TestAuditPosture_BindAddressClassification(t *testing.T) {
 	cases := []struct {
@@ -140,7 +140,7 @@ func TestAuditPosture_BindAddressClassification(t *testing.T) {
 		{bind: "127.0.0.1", wantLevel: LevelOK, wantLoopback: true},
 		{bind: "::1", wantLevel: LevelOK, wantLoopback: true},
 		{bind: "192.168.1.10", wantLevel: LevelOK},
-		{bind: "kopos.example.com", wantLevel: LevelOK},
+		{bind: "roboticus.example.com", wantLevel: LevelOK},
 	}
 	for _, tc := range cases {
 		t.Run(tc.bind, func(t *testing.T) {

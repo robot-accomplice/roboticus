@@ -1,5 +1,5 @@
 // Code organization: part of package configcmd, split from setup.go by responsibility (the
-// generated kopos.toml text) to honor the ~500-line cap.
+// generated roboticus.toml text) to honor the ~500-line cap.
 package configcmd
 
 import (

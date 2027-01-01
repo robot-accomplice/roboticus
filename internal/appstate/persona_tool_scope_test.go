@@ -113,7 +113,7 @@ func TestLoadInstalledToolScope_ReadsKeptManifest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	cfg, err := core.LoadConfigFromFile(filepath.Join(res.ProfileDir, "kopos.toml"))
+	cfg, err := core.LoadConfigFromFile(filepath.Join(res.ProfileDir, "roboticus.toml"))
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestLoadInstalledToolScope_NoScopeIsNil(t *testing.T) {
 	}
 
 	bare := core.DefaultConfig()
-	bare.Database.Path = filepath.Join(t.TempDir(), "kopos.db")
+	bare.Database.Path = filepath.Join(t.TempDir(), "roboticus.db")
 	scope, err = LoadInstalledToolScope(&bare)
 	if err != nil || scope != nil {
 		t.Fatalf("no manifest: scope=%v err=%v, want nil nil", scope, err)

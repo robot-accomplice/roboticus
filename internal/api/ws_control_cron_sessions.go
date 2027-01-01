@@ -84,7 +84,7 @@ func handleCronRunControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCo
 	id := stringFromPatch(cmd.Patch, "id")
 	agentName := strings.TrimSpace(deps.AgentName)
 	if agentName == "" {
-		agentName = "Kopos"
+		agentName = "Roboticus"
 	}
 	outcome, err := routes.ExecuteCronJobNow(ctx, deps.Pipeline, deps.Store, cronFeatureGate(deps.Store, deps.CurrentConfig()), id, agentName, "dashboard-control")
 	if err != nil {
@@ -154,7 +154,7 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	}
 	agentName := strings.TrimSpace(deps.AgentName)
 	if agentName == "" {
-		agentName = "Kopos"
+		agentName = "Roboticus"
 	}
 	cfg := core.DefaultConfig()
 	if curCfg := deps.CurrentConfig(); curCfg != nil {

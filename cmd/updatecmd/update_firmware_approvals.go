@@ -17,7 +17,7 @@ import (
 )
 
 // The values every generated FIRMWARE.toml carried. Nothing enforced them, so copying them into
-// kopos.toml would turn on gates no operator chose. Only a changed value is copied.
+// roboticus.toml would turn on gates no operator chose. Only a changed value is copied.
 const (
 	legacyFirmwareSpendingThreshold   = 50.0
 	legacyFirmwareRequireConfirmation = "risky"
@@ -36,11 +36,11 @@ type firmwareApprovals struct {
 	confirmation string  // "" when the value is the default or absent
 }
 
-// applyFirmwareApprovalsMigration moves FIRMWARE.toml [approvals] into kopos.toml (KOP-391).
+// applyFirmwareApprovalsMigration moves FIRMWARE.toml [approvals] into roboticus.toml (KOP-391).
 //
 // firmwarePaths is in priority order. The first file with a table gives the values. A value that
-// kopos.toml already sets is kept. Every table found is then removed, so the boot advisory stops.
-// A level that is not valid in kopos.toml refuses the whole migration and changes no file: the
+// roboticus.toml already sets is kept. Every table found is then removed, so the boot advisory stops.
+// A level that is not valid in roboticus.toml refuses the whole migration and changes no file: the
 // operator's setting must not vanish in silence, and the advisory keeps naming the table.
 func applyFirmwareApprovalsMigration(configPath string, firmwarePaths []string) error {
 	var found []firmwareApprovals
@@ -109,14 +109,14 @@ func readFirmwareApprovals(path string) (firmwareApprovals, bool, error) {
 		case core.ValidConfirmationLevel(level):
 			fa.confirmation = level
 		default:
-			return fa, false, fmt.Errorf("%s: approvals.require_confirmation %q is not never, caution, dangerous or always; set approvals.require_confirmation in kopos.toml and remove the [approvals] table from %s", path, v, path)
+			return fa, false, fmt.Errorf("%s: approvals.require_confirmation %q is not never, caution, dangerous or always; set approvals.require_confirmation in roboticus.toml and remove the [approvals] table from %s", path, v, path)
 		}
 	}
 	return fa, true, nil
 }
 
-// copyApprovalsToConfig writes the changed values into kopos.toml [approvals], after its header,
-// or in a new table at the end. A key kopos.toml already sets is not written.
+// copyApprovalsToConfig writes the changed values into roboticus.toml [approvals], after its header,
+// or in a new table at the end. A key roboticus.toml already sets is not written.
 func copyApprovalsToConfig(configPath string, fa firmwareApprovals) error {
 	data, err := os.ReadFile(configPath)
 	if err != nil {
@@ -138,7 +138,7 @@ func copyApprovalsToConfig(configPath string, fa firmwareApprovals) error {
 	if len(add) == 0 {
 		return nil
 	}
-	note := "# Moved from " + fa.path + " by kopos update (KOP-391)."
+	note := "# Moved from " + fa.path + " by roboticus update (KOP-391)."
 	add = append([]string{note}, add...)
 
 	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")

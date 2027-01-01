@@ -26,12 +26,12 @@ var writeSinkNames = []string{"write_file", "edit_file"}
 // uses, so a new alias is covered by this test the day it is added. A hard-coded copy here would
 // be the same defect the issue reports: two lists that disagree.
 //
-// kopos.toml is the product's config file name after the Roboticus rebrand (roboticus.toml in the
+// roboticus.toml is the product's config file name after the Roboticus rebrand (roboticus.toml in the
 // issue text).
 func TestPathProtection_WriteSinkAliasDeniesEveryProtectedPattern(t *testing.T) {
 	rule := &pathProtectionRule{}
 	reg := writeSinkRegistry()
-	patterns := []string{".env", ".ssh/id_ed25519", "wallet.json", "kopos.toml", "config-overrides.toml"}
+	patterns := []string{".env", ".ssh/id_ed25519", "wallet.json", "roboticus.toml", "config-overrides.toml"}
 	for _, toolName := range writeSinkNames {
 		for _, alias := range pathargs.FileAliases {
 			for _, target := range patterns {
@@ -129,11 +129,11 @@ func TestPathProtection_WriteSinkOrdinaryWriteAllowed(t *testing.T) {
 func TestConfigProtection_CoversEveryDeclaredWriteSink(t *testing.T) {
 	rule := &configProtectionRule{}
 	reg := writeSinkRegistry()
-	args := `{"target_path":"kopos.toml","old_text":"x","new_text":"api_key = \"secret\"","content":"api_key = \"secret\""}`
+	args := `{"target_path":"roboticus.toml","old_text":"x","new_text":"api_key = \"secret\"","content":"api_key = \"secret\""}`
 	for _, toolName := range writeSinkNames {
 		got := rule.Evaluate(&ToolCallRequest{ToolName: toolName, Arguments: args, Authority: core.AuthorityOperator}, reg)
 		if got.Allowed || got.Rule != "config_protection" {
-			t.Fatalf("%s writing api_key into kopos.toml: got %+v, want a config_protection denial", toolName, got)
+			t.Fatalf("%s writing api_key into roboticus.toml: got %+v, want a config_protection denial", toolName, got)
 		}
 	}
 }

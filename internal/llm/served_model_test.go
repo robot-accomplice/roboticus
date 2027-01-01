@@ -29,7 +29,7 @@ func loydLikeCfg(providerURL string) *core.Config {
 	return cfg
 }
 
-const gemmaServedPath = "/Users/loyd/.kopos/embedder/gemma-4-12b-it-qat-q4_0.gguf"
+const gemmaServedPath = "/Users/loyd/.roboticus/embedder/gemma-4-12b-it-qat-q4_0.gguf"
 
 // TestServedModelMatchesLabel pins which label-to-file bindings count. Every row of a benchmark
 // is attributed to its label, so a binding that accepts the wrong file makes every number in the

@@ -13,7 +13,7 @@ import (
 // MechanicRepairTool lets the agent run the mechanic database-repair routine at
 // the user's direction — only when the user explicitly asks it to repair or fix
 // its database/state. It calls the same shared mechanic.RunDatabaseRepair core
-// the `kopos mechanic --repair` CLI uses, so neither surface duplicates the
+// the `roboticus mechanic --repair` CLI uses, so neither surface duplicates the
 // repair logic.
 //
 // It runs inside the daemon against the live store's own connection, so it uses

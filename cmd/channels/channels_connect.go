@@ -18,7 +18,7 @@ import (
 
 // ConnectChannel runs the interactive channel connection flow for platform,
 // storing secrets in the local keystore with no echo, writing and validating
-// kopos.toml, and printing restart and allowlist guidance (KOP-385).
+// roboticus.toml, and printing restart and allowlist guidance (KOP-385).
 func ConnectChannel(ctx context.Context, platform string, in io.Reader, out io.Writer) error {
 	p := strings.ToLower(strings.TrimSpace(platform))
 	if _, ok := channelGuides[p]; !ok {
@@ -71,9 +71,9 @@ func ConnectChannel(ctx context.Context, platform string, in io.Reader, out io.W
 	}
 
 	_, _ = fmt.Fprintf(out, "\nConnected %s in %s.\n", p, writtenPath)
-	_, _ = fmt.Fprintf(out, "Restart the daemon to apply channel changes (e.g. `kopos serve` or restart your service).\n")
+	_, _ = fmt.Fprintf(out, "Restart the daemon to apply channel changes (e.g. `roboticus serve` or restart your service).\n")
 	if len(operatorIDs) == 0 && p != "calendar" {
-		_, _ = fmt.Fprintf(out, "Tip: to find an allowlist or operator sender ID, send a message after restart and check the WARN line in the serve log, or run `kopos operator claim`.\n")
+		_, _ = fmt.Fprintf(out, "Tip: to find an allowlist or operator sender ID, send a message after restart and check the WARN line in the serve log, or run `roboticus operator claim`.\n")
 	}
 	return nil
 }

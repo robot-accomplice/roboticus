@@ -12,7 +12,7 @@ import (
 )
 
 // TestInitCmd_CreatesWorkspaceDir is the v1.0.6 P2-E regression. The
-// default config TOML writes `workspace = "~/.kopos/workspace"`,
+// default config TOML writes `workspace = "~/.roboticus/workspace"`,
 // but pre-fix init only created skills/plugins/data subdirs — the
 // workspace directory the config referenced didn't exist on disk after
 // init completed. A first-run operator would see a config file claim
@@ -20,12 +20,12 @@ import (
 // flow lazily mkdir'd it.
 //
 // This test runs the init command's RunE against an isolated $HOME so
-// it doesn't touch the operator's real ~/.kopos. After init
+// it doesn't touch the operator's real ~/.roboticus. After init
 // completes it asserts that every subdir the default TOML references
 // (plus the base dirs) exists on disk.
 func TestInitCmd_CreatesWorkspaceDir(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("init command uses HOME/.kopos; Windows uses USERPROFILE — covered by homeDir() but skipped here to avoid cross-platform drift in a single test")
+		t.Skip("init command uses HOME/.roboticus; Windows uses USERPROFILE — covered by homeDir() but skipped here to avoid cross-platform drift in a single test")
 	}
 
 	// Isolate $HOME so core.ConfigDir() points into t.TempDir().
@@ -45,11 +45,11 @@ func TestInitCmd_CreatesWorkspaceDir(t *testing.T) {
 	// Every dir we expect must exist — including the workspace dir
 	// that pre-v1.0.6 was silently missing.
 	expectedDirs := []string{
-		filepath.Join(isolated, ".kopos"),
-		filepath.Join(isolated, ".kopos", "skills"),
-		filepath.Join(isolated, ".kopos", "plugins"),
-		filepath.Join(isolated, ".kopos", "data"),
-		filepath.Join(isolated, ".kopos", "workspace"), // the regression target
+		filepath.Join(isolated, ".roboticus"),
+		filepath.Join(isolated, ".roboticus", "skills"),
+		filepath.Join(isolated, ".roboticus", "plugins"),
+		filepath.Join(isolated, ".roboticus", "data"),
+		filepath.Join(isolated, ".roboticus", "workspace"), // the regression target
 	}
 	for _, d := range expectedDirs {
 		info, err := os.Stat(d)
@@ -64,18 +64,18 @@ func TestInitCmd_CreatesWorkspaceDir(t *testing.T) {
 	// Config file must exist and reference the workspace path that
 	// init actually created. Drift here would mean the TOML and
 	// init-subdir list diverged again.
-	configPath := filepath.Join(isolated, ".kopos", "kopos.toml")
+	configPath := filepath.Join(isolated, ".roboticus", "roboticus.toml")
 	data, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatalf("expected config at %s; got err=%v", configPath, err)
 	}
-	if !strings.Contains(string(data), "workspace = \"~/.kopos/workspace\"") {
+	if !strings.Contains(string(data), "workspace = \"~/.roboticus/workspace\"") {
 		t.Fatalf("config TOML references a different workspace path than init creates; TOML content:\n%s", string(data))
 	}
 }
 
 // TestInitCmd_CreatesCustomWorkspaceOnReRun is the v1.0.6 self-audit
-// P2-K regression. If the operator hand-edits kopos.toml to point
+// P2-K regression. If the operator hand-edits roboticus.toml to point
 // workspace at a custom path (e.g., `/opt/agents/workspace`) and then
 // re-runs init, pre-fix init would only create the default
 // `<configDir>/workspace` and silently leave the configured path
@@ -89,7 +89,7 @@ func TestInitCmd_CreatesCustomWorkspaceOnReRun(t *testing.T) {
 	testutil.SetHome(t, isolated)
 	t.Setenv("XDG_CONFIG_HOME", "")
 
-	// First init: creates the default config referencing ~/.kopos/workspace.
+	// First init: creates the default config referencing ~/.roboticus/workspace.
 	if err := initCmd.RunE(initCmd, []string{}); err != nil {
 		t.Fatalf("first init: %v", err)
 	}
@@ -97,13 +97,13 @@ func TestInitCmd_CreatesCustomWorkspaceOnReRun(t *testing.T) {
 	// Operator edits config to point workspace at a custom path
 	// OUTSIDE the config dir entirely.
 	customWorkspace := filepath.Join(isolated, "custom-workspace-location")
-	configPath := filepath.Join(isolated, ".kopos", "kopos.toml")
+	configPath := filepath.Join(isolated, ".roboticus", "roboticus.toml")
 	data, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatalf("read config: %v", err)
 	}
 	edited := strings.ReplaceAll(string(data),
-		`workspace = "~/.kopos/workspace"`,
+		`workspace = "~/.roboticus/workspace"`,
 		`workspace = "`+customWorkspace+`"`)
 	if err := os.WriteFile(configPath, []byte(edited), 0o600); err != nil {
 		t.Fatalf("edit config: %v", err)
@@ -140,7 +140,7 @@ func TestInitCmd_IsIdempotent(t *testing.T) {
 	}
 
 	// Seed a local edit to the config.
-	configPath := filepath.Join(isolated, ".kopos", "kopos.toml")
+	configPath := filepath.Join(isolated, ".roboticus", "roboticus.toml")
 	const marker = "# operator_local_marker"
 	data, err := os.ReadFile(configPath)
 	if err != nil {

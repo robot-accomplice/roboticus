@@ -1,7 +1,7 @@
 // Code organization: part of package daemon, split by responsibility (~500-line cap).
 //
 // THE BENCHMARK'S EMBEDDER HOST. The sibling of benchmark_chat_sidecar.go, for the other half of
-// the stack a Kopos instance runs: the bundled nomic embedder.
+// the stack a Roboticus instance runs: the bundled nomic embedder.
 
 package daemon
 

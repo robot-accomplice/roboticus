@@ -257,7 +257,7 @@ func TestCheckForUpdate_DevBuildNeverClaimsUpToDate(t *testing.T) {
 // "dev" short-circuit does not apply; the comparator must order it BELOW the
 // release so `upgrade all` installs the real release instead of leaving the
 // dev build (and its "-dev" version) parked on the instance — the exact defect
-// the operator hit (`kopos upgrade all` reporting 1.1.2-dev.06be37e8).
+// the operator hit (`roboticus upgrade all` reporting 1.1.2-dev.06be37e8).
 func TestCheckForUpdate_StampedDevBuildUpgradesToSameBaseRelease(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -317,11 +317,11 @@ func TestRunUpdateMaintenance_DoesNotUseDaemonAPILoopback(t *testing.T) {
 	}))
 	defer cleanup()
 
-	cfgDir := filepath.Join(home, ".kopos")
+	cfgDir := filepath.Join(home, ".roboticus")
 	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cfgPath := filepath.Join(cfgDir, "kopos.toml")
+	cfgPath := filepath.Join(cfgDir, "roboticus.toml")
 	if err := os.WriteFile(cfgPath, []byte("[server]\nport = 18789\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

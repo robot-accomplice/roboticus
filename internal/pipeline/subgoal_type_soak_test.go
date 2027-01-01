@@ -12,14 +12,14 @@ import (
 )
 
 // newSoakIntentClassifier builds the intent classifier on the bundled embedder the product ships.
-// The test skips when that embedder is not running (run under `kopos models embedder-check --hold --`).
+// The test skips when that embedder is not running (run under `roboticus models embedder-check --hold --`).
 func newSoakIntentClassifier(t *testing.T) (*classify.SemanticIntentClassifier, context.Context) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
 	ec := llm.NewEmbeddingClient(llm.SidecarProvider(llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)))
 	if err := llm.ValidateSidecarEmbeddings(ctx, ec); err != nil {
-		t.Skipf("bundled embedder unreachable (%v); run under `kopos models embedder-check --hold --`", err)
+		t.Skipf("bundled embedder unreachable (%v); run under `roboticus models embedder-check --hold --`", err)
 	}
 	return classify.NewSemanticIntentClassifier(ec), ctx
 }
@@ -35,7 +35,7 @@ func TestClassifySubgoals_RealEmbedder(t *testing.T) {
 		goal string
 		want SubgoalKind
 	}{
-		{"am I a human operator or a Kopos agent?", SubgoalConversational}, // the RCA case
+		{"am I a human operator or a Roboticus agent?", SubgoalConversational}, // the RCA case
 		{"am I a person or an AI agent?", SubgoalConversational},
 		{"who are you?", SubgoalConversational},
 		{"list the files in /tmp", SubgoalTask},

@@ -108,7 +108,7 @@ type LoopConfig struct {
 	// durable storage when PostTurnIngest is false (e.g. benchmark turns, #325).
 	DisableMemoryIngest bool
 	// TurnBackupRoot overrides the base directory for per-request file backups
-	// (defaults to tools.DefaultTurnBackupRoot() in the kopos data directory, #359).
+	// (defaults to tools.DefaultTurnBackupRoot() in the roboticus data directory, #359).
 	TurnBackupRoot string
 
 	// BoundarySecret is the HMAC key for output trust-boundary verification. It

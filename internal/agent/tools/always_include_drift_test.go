@@ -15,7 +15,7 @@ import (
 //  1. agenttools.DefaultToolSearchConfig() — the in-package fallback used
 //     by tests, ad-hoc tooling, and the pipeline's defensive defaults.
 //  2. core.DefaultConfig().ToolSearch.AlwaysInclude — the production
-//     defaults baked into kopos.toml startup.
+//     defaults baked into roboticus.toml startup.
 //
 // When these drift, an operationally important tool (e.g. obsidian_write)
 // can be pinned in one path and silently dropped in the other depending on

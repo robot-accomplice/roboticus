@@ -90,7 +90,7 @@ var voiceConverseCmd = &cobra.Command{
 		defer runtime.Close()
 		agentName := cfg.Agent.Name
 		if strings.TrimSpace(agentName) == "" {
-			agentName = "Kopos"
+			agentName = "Roboticus"
 		}
 		audioPart := voice.AudioContentPart(voice.TranscriptionRequest{
 			Audio:         audio,

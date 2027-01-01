@@ -25,7 +25,7 @@ type SignalConfig struct {
 }
 
 // SignalAdapter implements Adapter for Signal via signal-cli JSON-RPC daemon.
-// Fixes kopos bugs: bounded channel (not unbounded VecDeque), rate limiting,
+// Fixes roboticus bugs: bounded channel (not unbounded VecDeque), rate limiting,
 // no std::sync::Mutex in async context.
 type SignalAdapter struct {
 	cfg     SignalConfig

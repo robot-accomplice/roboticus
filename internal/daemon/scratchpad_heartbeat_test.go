@@ -67,7 +67,7 @@ func TestReportScratchpadAvailable_HealthyLifecycleIsSilent(t *testing.T) {
 }
 
 // The propose-only half is still propose-only: distillation writes to permanent memory and husk
-// reclaim destroys data, so those wait for `kopos mechanic scratchpad`.
+// reclaim destroys data, so those wait for `roboticus mechanic scratchpad`.
 //
 // The DRIFT half deliberately does not (KOP-111 (#345)). Archiving an orphaned pad only MOVES a row, and
 // holding that behind --apply --confirm meant it never ran unattended -- which for an orphan is

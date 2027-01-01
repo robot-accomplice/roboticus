@@ -33,10 +33,10 @@ func childEnvScript(t *testing.T) (dir, script string) {
 }
 
 // A plugin script is third-party code. With sandbox.enabled = false it used to get the daemon's
-// whole environment, KOPOS_MASTER_KEY included (KOP-313). The listed passthrough still arrives.
+// whole environment, ROBOTICUS_MASTER_KEY included (KOP-313). The listed passthrough still arrives.
 func TestScriptEnvironmentDropsSecretsWithoutSandboxEnv(t *testing.T) {
 	dir, script := childEnvScript(t)
-	t.Setenv("KOPOS_MASTER_KEY", "k")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "k")
 	t.Setenv("GITHUB_TOKEN", "ghp_x")
 	runner := &envRecordingRunner{}
 	_, err := ExecuteScript(context.Background(), script, nil, time.Second, ScriptExecConfig{
@@ -48,8 +48,8 @@ func TestScriptEnvironmentDropsSecretsWithoutSandboxEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.ContainsFunc(runner.env, func(kv string) bool { return strings.HasPrefix(kv, "KOPOS_MASTER_KEY=") }) {
-		t.Fatalf("KOPOS_MASTER_KEY reached the script: %v", runner.env)
+	if slices.ContainsFunc(runner.env, func(kv string) bool { return strings.HasPrefix(kv, "ROBOTICUS_MASTER_KEY=") }) {
+		t.Fatalf("ROBOTICUS_MASTER_KEY reached the script: %v", runner.env)
 	}
 	for _, want := range []string{"GITHUB_TOKEN=ghp_x", "PLUGIN_SETTING=v"} {
 		if !slices.Contains(runner.env, want) {

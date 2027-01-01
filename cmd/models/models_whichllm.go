@@ -25,7 +25,7 @@ func whichllmArgs(budgetGB int, passthrough []string) []string {
 }
 
 // availableRAMGiB returns the host's currently-available RAM in whole GiB — the MEASURED usable
-// budget (under current contention), which is kopos's edge over whichllm's own idle/total-RAM
+// budget (under current contention), which is roboticus's edge over whichllm's own idle/total-RAM
 // budgeting: it recommends for how the box is ACTUALLY used right now, not when idle.
 func availableRAMGiB() int {
 	snap := hostsampler.Sample(context.Background())
@@ -34,7 +34,7 @@ func availableRAMGiB() int {
 
 // runWhichLLMDiscovery bridges to the external whichllm CLI (a hardware-aware,
 // benchmark-ranked HuggingFace model selector) via uvx, budgeted to this host's
-// measured available RAM. It is DISCOVERY beyond kopos's curated catalog —
+// measured available RAM. It is DISCOVERY beyond roboticus's curated catalog —
 // the built-in setup + mechanic use the native catalog + RAM-fit ranking (no
 // external dependency); this reaches the broad benchmark-ranked universe when the
 // operator wants to explore. Requires uv (uvx). Folded into `models recommend

@@ -2,7 +2,7 @@ package llm
 
 import "strings"
 
-// ModelSeat names an operational role a model can fill in Kopos (KOP-172).
+// ModelSeat names an operational role a model can fill in Roboticus (KOP-172).
 // A flat seven-intent average conflates unrelated seats: a strong local
 // communicator (CONVERSATION, MEMORY_RECALL, DELEGATION) should not be buried
 // by a weak CODING score, and a specialist delegate should be judged on

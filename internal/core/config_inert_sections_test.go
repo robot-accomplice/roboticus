@@ -15,7 +15,7 @@ import (
 func TestPopulatedButDisabledSections_FindsTheConfiguredButOffSection(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Browser.Enabled = false
-	cfg.Browser.ProfileDir = "/home/op/.kopos/browser-profile"
+	cfg.Browser.ProfileDir = "/home/op/.roboticus/browser-profile"
 
 	inert := PopulatedButDisabledSections(cfg)
 	var found *InertSection
@@ -51,7 +51,7 @@ func TestPopulatedButDisabledSections_SilentOnPristineDefaults(t *testing.T) {
 func TestPopulatedButDisabledSections_IgnoresEnabledSections(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Browser.Enabled = true
-	cfg.Browser.ProfileDir = "/home/op/.kopos/browser-profile"
+	cfg.Browser.ProfileDir = "/home/op/.roboticus/browser-profile"
 	for _, s := range PopulatedButDisabledSections(cfg) {
 		if s.Section == "browser" {
 			t.Errorf("an enabled section was reported as inert: %+v", s)

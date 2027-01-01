@@ -13,11 +13,11 @@ import (
 
 // writeTempSecurityConfig writes raw TOML to a throwaway config file under
 // t.TempDir and returns its path, so the security domain only ever reads/writes a
-// disposable file — never ~/.kopos or ~/.kopos-dev.
+// disposable file — never ~/.roboticus or ~/.roboticus-dev.
 func writeTempSecurityConfig(t *testing.T, toml string) string {
 	t.Helper()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "kopos.toml")
+	path := filepath.Join(dir, "roboticus.toml")
 	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
 		t.Fatalf("write temp config: %v", err)
 	}
@@ -31,7 +31,7 @@ func writeTempSecurityConfig(t *testing.T, toml string) string {
 func TestSecurityDomain_ManualAnomalyNeverApplied(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
-	path := filepath.Join(home, "kopos.toml")
+	path := filepath.Join(home, "roboticus.toml")
 	// sandbox + rate limiting already enabled so the ONLY finding is the manual
 	// overbroad "/" path — this test isolates that the manual finding is never
 	// auto-applied (the enable repairs are covered by their own tests).
@@ -84,7 +84,7 @@ func TestSecurityDomain_ManualAnomalyNeverApplied(t *testing.T) {
 func TestSecurityDomain_RepairableAppliedOnConfirm(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
-	path := filepath.Join(home, "kopos.toml")
+	path := filepath.Join(home, "roboticus.toml")
 	// rate limiting already enabled to isolate the normalize + tighten behavior this
 	// test targets from the separate enable repairs (sandbox is already on).
 	original := "[security.filesystem]\nscript_allowed_paths = [\"/etc/secrets\", \"\"]\ndeny_on_empty_allowlist = false\n\n[sandbox]\nenabled = true\nallowed_paths = []\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n"
@@ -172,7 +172,7 @@ func TestSecurityDomain_HealthyProposesNothing(t *testing.T) {
 
 // TestSecurityDomain_SurfacesAndActsOnPostureWarnings pins the #18 fix AND the
 // charter fix: when posture is degraded (sandbox + rate-limiting disabled — exactly
-// what the authoritative `kopos security audit` warns on), the mechanic must not
+// what the authoritative `roboticus security audit` warns on), the mechanic must not
 // only SURFACE those warnings (never print "healthy" while degraded) but now OFFER TO
 // FIX them as apply-on-confirm enables — not punt them as "needs your action". Each
 // must appear exactly ONCE (no duplicate manual + repairable for the same issue).
@@ -254,8 +254,8 @@ func TestSecurityDomain_ResidualManualCarriesRemediation(t *testing.T) {
 	if strings.TrimSpace(keyFinding.Remediation) == "" {
 		t.Fatalf("manual finding must carry exact remediation steps, not dead-end: %+v", keyFinding)
 	}
-	if !strings.Contains(keyFinding.Remediation, "kopos") {
-		t.Fatalf("remediation should give a concrete kopos command: %q", keyFinding.Remediation)
+	if !strings.Contains(keyFinding.Remediation, "roboticus") {
+		t.Fatalf("remediation should give a concrete roboticus command: %q", keyFinding.Remediation)
 	}
 
 	// Inbound sender authentication is never offered as a repairable enable. The config
@@ -298,7 +298,7 @@ func TestSecurityDomain_ConfigPermsPerformedNotPunted(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
 	secrets := filepath.ToSlash(filepath.Join(home, "secrets"))
-	path := filepath.Join(home, "kopos.toml")
+	path := filepath.Join(home, "roboticus.toml")
 	// sandbox + rate limiting on so config-perms is the only finding of interest.
 	toml := "[security.filesystem]\nscript_allowed_paths = [\"" + secrets + "\"]\n\n[sandbox]\nenabled = true\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n"
 	if err := os.WriteFile(path, []byte(toml), 0o644); err != nil {

@@ -13,7 +13,7 @@ import (
 	"roboticus/internal/db"
 )
 
-// performUpdateRollback restores kopos.prev and (if a migration advanced schema_version) the
+// performUpdateRollback restores roboticus.prev and (if a migration advanced schema_version) the
 // pre-update verified DB snapshot, then restarts and re-verifies health. If restore
 // verification fails, the service is stopped so no broken state keeps serving.
 func performUpdateRollback(ctx context.Context, rec updateRollbackRecord, baseURL, apiKey string, restartService bool) error {
@@ -24,7 +24,7 @@ func performUpdateRollback(ctx context.Context, rec updateRollbackRecord, baseUR
 		return fmt.Errorf("previous binary %s not found: %w", rec.PrevBinaryPath, err)
 	}
 
-	stagePath := filepath.Join(filepath.Dir(rec.ExecPath), ".kopos-rollback-staging")
+	stagePath := filepath.Join(filepath.Dir(rec.ExecPath), ".roboticus-rollback-staging")
 	if err := copyFile(rec.PrevBinaryPath, stagePath); err != nil {
 		return fmt.Errorf("stage rollback binary: %w", err)
 	}
@@ -110,7 +110,7 @@ func restoreDatabaseSnapshot(snapshotPath, dbPath string) error {
 }
 
 // runSafeBinarySwap orchestrates the KOP-319 unattended update sequence:
-// pre-update verified DB snapshot -> drain in-flight turns -> backup kopos.prev ->
+// pre-update verified DB snapshot -> drain in-flight turns -> backup roboticus.prev ->
 // download/verify/swap binary -> restart & health gate (auto-rollback on failure).
 func runSafeBinarySwap(ctx context.Context, opts updateAllOptions, rel LatestRelease, configPath, targetVersion string) error {
 	fromVer := opts.CurrentVersion
@@ -141,7 +141,7 @@ func runSafeBinarySwap(ctx context.Context, opts updateAllOptions, rel LatestRel
 		logUpdateStep("drain", "skipped", fromVer, targetVersion, "daemon not running")
 	}
 
-	// Step 3: Preserve previous binary as kopos.prev and record rollback metadata.
+	// Step 3: Preserve previous binary as roboticus.prev and record rollback metadata.
 	execPath, err := updateExecPathFunc()
 	if err != nil {
 		logUpdateStep("backup_binary", "error", fromVer, targetVersion, err.Error())
@@ -218,7 +218,7 @@ func printDryRunPlan(out io.Writer, opts updateAllOptions, rel LatestRelease, up
 
 var updateRollbackCmd = &cobra.Command{
 	Use:   "rollback",
-	Short: "Restore the previous kopos binary (kopos.prev) and pre-update database snapshot if needed",
+	Short: "Restore the previous roboticus binary (roboticus.prev) and pre-update database snapshot if needed",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		rec, err := loadRollbackRecord()
 		if err != nil {
@@ -227,7 +227,7 @@ var updateRollbackCmd = &cobra.Command{
 		configPath := cmdutil.EffectiveConfigPath()
 		baseURL, apiKey := updateDaemonEndpointFunc(configPath)
 		_, daemonRunning, _ := fetchInFlightTurns(cmd.Context(), baseURL, apiKey)
-		cmdutil.PrintSection("Kopos Rollback")
+		cmdutil.PrintSection("Roboticus Rollback")
 		cmdutil.PrintStep("Restoring %s -> %s", rec.TargetVersion, rec.PreviousVersion)
 		if err := performUpdateRollback(cmd.Context(), rec, baseURL, apiKey, daemonRunning); err != nil {
 			return err

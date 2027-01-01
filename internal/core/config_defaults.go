@@ -89,15 +89,15 @@ const AgencyVaultNotesPerLoop = 1
 const AgencyVaultCandidateLimit = 20
 
 // DefaultConfig returns a Config with sensible defaults anchored to the active
-// instance directory (ConfigDir(), which follows --config / KOPOS_CONFIG /
-// --profile and falls back to ~/.kopos when unset).
+// instance directory (ConfigDir(), which follows --config / ROBOTICUS_CONFIG /
+// --profile and falls back to ~/.roboticus when unset).
 func DefaultConfig() Config {
 	return DefaultConfigForDir(ConfigDir())
 }
 
 // DefaultConfigForDir returns a Config with sensible defaults whose
 // instance-owned paths (workspace, logs, database, providers_file, wallet,
-// plugins) are anchored to dataDir rather than hardcoded to ~/.kopos (KOP-490).
+// plugins) are anchored to dataDir rather than hardcoded to ~/.roboticus (KOP-490).
 func DefaultConfigForDir(dataDir string) Config {
 	if strings.TrimSpace(dataDir) == "" {
 		dataDir = ConfigDir()
@@ -106,7 +106,7 @@ func DefaultConfigForDir(dataDir string) Config {
 	return Config{
 		Agent:         defaultAgentConfig(dataDir),
 		Server:        defaultServerConfig(dataDir),
-		Database:      DatabaseConfig{Path: filepath.Join(dataDir, "kopos.db")},
+		Database:      DatabaseConfig{Path: filepath.Join(dataDir, "roboticus.db")},
 		Models:        defaultModelsConfig(),
 		Providers:     make(map[string]ProviderConfig),
 		ProvidersFile: filepath.Join(dataDir, "providers.toml"),
@@ -175,8 +175,8 @@ func DefaultConfigForDir(dataDir string) Config {
 // defaultAgentConfig returns the default AgentConfig sub-struct.
 func defaultAgentConfig(dataDir string) AgentConfig {
 	return AgentConfig{
-		Name:                        "kopos",
-		ID:                          "kopos-default",
+		Name:                        "roboticus",
+		ID:                          "roboticus-default",
 		Workspace:                   filepath.Join(dataDir, "workspace"),
 		AutonomyMaxReactTurns:       0,  // 0 = auto -> DefaultMaxReactTurns
 		AutonomyMaxTurnDurationSecs: 90, // Rust parity: 90s (was 300)

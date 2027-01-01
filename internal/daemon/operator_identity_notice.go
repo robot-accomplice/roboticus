@@ -24,7 +24,7 @@ func (d *Daemon) maybeNoticeOperatorIdentity(ctx context.Context) {
 		log.Warn().
 			Str("event", "missing_operator_identity").
 			Strs("channels", enabled).
-			Msgf("messaging channel(s) enabled (%s) with no security.operator_sender_ids configured; your own messages will receive Peer authority. Run `kopos operator claim` or set security.operator_sender_ids.", strings.Join(enabled, ", "))
+			Msgf("messaging channel(s) enabled (%s) with no security.operator_sender_ids configured; your own messages will receive Peer authority. Run `roboticus operator claim` or set security.operator_sender_ids.", strings.Join(enabled, ", "))
 		return
 	}
 	if d.store == nil {
@@ -37,7 +37,7 @@ func (d *Daemon) maybeNoticeOperatorIdentity(ctx context.Context) {
 	if !shouldNoticeOperatorIdentity(len(d.cfg.Security.OperatorSenderIDs), len(candidates)) {
 		return
 	}
-	log.Info().Msg("no operator identity configured; run `kopos operator claim` so your own channel is recognized as the operator (currently treated as a peer)")
+	log.Info().Msg("no operator identity configured; run `roboticus operator claim` so your own channel is recognized as the operator (currently treated as a peer)")
 }
 
 // shouldNoticeOperatorIdentity is the pure decision for the startup nudge: nudge

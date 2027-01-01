@@ -33,7 +33,7 @@ func safeSkillPath(baseDir, name string) bool {
 // configuration the user edits — providers.toml, skills/*.md. Once a user
 // adds an API key, changes a tier, or adds a custom provider, the local
 // hash will diverge from the registry's by design. Force-overwriting on
-// every `kopos upgrade all` would silently destroy that customization;
+// every `roboticus upgrade all` would silently destroy that customization;
 // SHA-locking it would surface a "checksum mismatch" failure that's just
 // noise (the file is supposed to drift).
 //
@@ -72,7 +72,7 @@ func applyProvidersUpdate(ctx context.Context, registryURL, configPath string, r
 	}
 	remoteURL := registryBaseURL(registryURL) + "/" + strings.TrimPrefix(manifest.Packs.Providers.Path, "/")
 	// Symmetric narration with the binary update path, which prints
-	// "Downloading kopos-darwin-arm64..." before the fetch. Without
+	// "Downloading roboticus-darwin-arm64..." before the fetch. Without
 	// this, a checksum-mismatch failure right after the binary's
 	// "Checksum verified." line reads as if the same verification flipped
 	// outcome — they are actually two separate verifications against two

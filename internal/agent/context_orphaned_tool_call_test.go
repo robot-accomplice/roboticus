@@ -10,7 +10,7 @@ import (
 // provider is entitled to reject, and does.
 //
 // RECORDED (release soak 2026-08-15, battery stage, evidence retained at
-// ~/kopos-tests/run-agent-behavior-soak-20260815-141328). Six release-gate findings, three
+// ~/roboticus-tests/run-agent-behavior-soak-20260815-141328). Six release-gate findings, three
 // distinct tools:
 //
 //	moonshot 400: "an assistant message with 'tool_calls' must be followed by tool messages

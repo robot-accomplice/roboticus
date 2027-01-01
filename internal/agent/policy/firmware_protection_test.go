@@ -24,7 +24,7 @@ func TestPathProtection_FirmwareIsReadOnlyWhileOSIsWritable(t *testing.T) {
 		args string
 	}{
 		{"write_file", `{"path":"FIRMWARE.toml","content":"rules = []"}`},
-		{"edit_file", `{"path":"/Users/example/.kopos/workspace/FIRMWARE.toml","old_text":"must","new_text":"optional"}`},
+		{"edit_file", `{"path":"/Users/example/.roboticus/workspace/FIRMWARE.toml","old_text":"must","new_text":"optional"}`},
 		{"bash", `{"command":"echo '' > FIRMWARE.toml"}`},
 	} {
 		if res := rule.Evaluate(&ToolCallRequest{ToolName: tc.tool, Arguments: tc.args}, reg); !res.Denied() {

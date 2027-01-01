@@ -11,7 +11,7 @@
 // The live compression entrypoints after v1.0.6 P2 are:
 //
 //   - llm.SmartCompress(text, targetRatio) — the entropy-based primitive
-//     (Rust parity for `kopos-llm::compression::PromptCompressor`)
+//     (Rust parity for `roboticus-llm::compression::PromptCompressor`)
 //   - agent.CompressContextMessages(messages, targetRatio) — the
 //     Rust-parity `compress_context` wrapper that preserves the last
 //     user message and compresses each other message over ~200 chars

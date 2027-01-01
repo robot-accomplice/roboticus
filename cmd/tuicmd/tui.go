@@ -58,7 +58,7 @@ func newLocalRunner(cmd *cobra.Command) (*localRunner, func(), error) {
 	}
 	agentName := strings.TrimSpace(cfg.Agent.Name)
 	if agentName == "" {
-		agentName = "Kopos"
+		agentName = "Roboticus"
 	}
 	closeRunner := func() {
 		runtime.Close()

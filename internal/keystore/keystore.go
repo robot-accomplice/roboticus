@@ -20,7 +20,7 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// File format (matches Rust kopos):
+// File format (matches Rust roboticus):
 //
 //	salt(16 bytes) || nonce(12 bytes) || AES-256-GCM ciphertext
 //
@@ -31,13 +31,13 @@ const (
 )
 
 // Keystore provides encrypted storage for API keys, tokens, and other secrets.
-// The file format is byte-compatible with the Rust kopos keystore:
+// The file format is byte-compatible with the Rust roboticus keystore:
 // Argon2id key derivation + AES-256-GCM encryption with a random salt
 // stored in the file header.
 //
 // Usage:
 //
-//	ks, err := OpenKeystore(KeystoreConfig{Path: "~/.kopos/keystore.enc"})
+//	ks, err := OpenKeystore(KeystoreConfig{Path: "~/.roboticus/keystore.enc"})
 //	apiKey, err := ks.Get("openai_api_key")
 //	ks.Set("anthropic_api_key", "sk-ant-...")
 //	ks.Save()
@@ -58,11 +58,11 @@ type Keystore struct {
 // KeystoreConfig holds keystore initialization options.
 type KeystoreConfig struct {
 	Path       string // Path to the encrypted keystore file.
-	Passphrase string // Master passphrase (or from KOPOS_MASTER_KEY env).
+	Passphrase string // Master passphrase (or from ROBOTICUS_MASTER_KEY env).
 }
 
 // deriveKey uses Argon2id to derive a 32-byte key from a passphrase and salt.
-// Parameters match Rust kopos: m=65536 KiB, t=3 iterations, p=1 thread.
+// Parameters match Rust roboticus: m=65536 KiB, t=3 iterations, p=1 thread.
 func deriveKey(passphrase string, salt []byte) []byte {
 	return argon2.IDKey([]byte(passphrase), salt, 3, 65536, 1, 32)
 }
@@ -73,7 +73,7 @@ func deriveKey(passphrase string, salt []byte) []byte {
 func OpenKeystore(cfg KeystoreConfig) (*Keystore, error) {
 	passphrase := cfg.Passphrase
 	if passphrase == "" {
-		passphrase = os.Getenv("KOPOS_MASTER_KEY")
+		passphrase = os.Getenv("ROBOTICUS_MASTER_KEY")
 	}
 	if passphrase == "" {
 		// No master key — create a read-only keystore that only checks env vars.
@@ -102,10 +102,10 @@ func OpenKeystore(cfg KeystoreConfig) (*Keystore, error) {
 	return ks, nil
 }
 
-// OpenKeystoreMachine opens the keystore under its master key: KOPOS_MASTER_KEY when set,
+// OpenKeystoreMachine opens the keystore under its master key: ROBOTICUS_MASTER_KEY when set,
 // else the random key in the OS vault (macOS login Keychain). A keystore still under the
 // machine-id key moves once to the new key (KOP-424). Without a vault (non-macOS) the
-// machine-id key at ~/.kopos/machine-id stays in use.
+// machine-id key at ~/.roboticus/machine-id stays in use.
 func OpenKeystoreMachine() (*Keystore, error) {
 	path := filepath.Join(core.ConfigDir(), "keystore.enc")
 	ks, _, err := openInstanceKeystore(path, machineIDPath(), processMasterKeyVault())
@@ -115,7 +115,7 @@ func OpenKeystoreMachine() (*Keystore, error) {
 // OpenKeystoreMachineForConfig opens the keystore owned by the runtime
 // instance selected by cfg. This is required for isolated hydrated test homes:
 // explicit --config must carry secrets with the same instance root instead of
-// falling back to the operator's default ~/.kopos keystore.
+// falling back to the operator's default ~/.roboticus keystore.
 func OpenKeystoreMachineForConfig(cfg *core.Config) (*Keystore, error) {
 	ks, _, err := OpenKeystoreMachineForConfigWithReport(cfg)
 	return ks, err
@@ -131,7 +131,7 @@ func OpenKeystoreMachineForConfigWithReport(cfg *core.Config) (*Keystore, Keysto
 }
 
 // MachinePassphrase reads or creates the machine-id and returns the derived
-// passphrase in the format "kopos-machine-key:{hex-id}".
+// passphrase in the format "roboticus-machine-key:{hex-id}".
 func MachinePassphrase() string {
 	idPath := machineIDPath()
 	id, err := os.ReadFile(idPath)
@@ -189,7 +189,7 @@ func (ks *Keystore) Get(name string) (string, error) {
 	// it visible — once per name to avoid log spam.
 	if val := os.Getenv(name); val != "" {
 		if _, warned := ks.envWarned.LoadOrStore(name, true); !warned {
-			log.Warn().Str("secret", name).Msg("keystore: resolved secret from environment variable, not the encrypted keystore; store it with `kopos keystore set` for stronger protection")
+			log.Warn().Str("secret", name).Msg("keystore: resolved secret from environment variable, not the encrypted keystore; store it with `roboticus keystore set` for stronger protection")
 		}
 		return val, nil
 	}
@@ -249,7 +249,7 @@ func (ks *Keystore) Save() error {
 	defer ks.mu.RUnlock()
 
 	if ks.passphrase == "" {
-		return fmt.Errorf("keystore: no master key configured (set KOPOS_MASTER_KEY)")
+		return fmt.Errorf("keystore: no master key configured (set ROBOTICUS_MASTER_KEY)")
 	}
 	if ks.path == "" {
 		return fmt.Errorf("keystore: no path configured")
@@ -352,7 +352,7 @@ func (ks *Keystore) gcmForSalt(salt []byte) (cipher.AEAD, error) {
 }
 
 // encrypt produces: salt(16) || nonce(12) || AES-256-GCM(ciphertext + tag).
-// This matches the Rust kopos keystore file format exactly.
+// This matches the Rust roboticus keystore file format exactly.
 func (ks *Keystore) encrypt(plaintext []byte) ([]byte, error) {
 	// Fresh random salt each save.
 	salt := make([]byte, saltLen)

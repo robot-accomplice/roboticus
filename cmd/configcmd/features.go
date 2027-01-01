@@ -50,7 +50,7 @@ var configFeaturesCmd = &cobra.Command{
 	Short: "List the features of the installed app and the settings each one still needs",
 	Long: `Lists each feature that the installed app's manifest declares. A feature is ready when all of
 its required settings have a value. A blocked feature names the keys that are still unset. Set them
-with: kopos config set-app-setting <key> <value>`,
+with: roboticus config set-app-setting <key> <value>`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		env, closeEnv, err := openAppSettingEnv()

@@ -90,7 +90,7 @@ func TestCheckProtectedPath_BlocksProtectedFilesAndTraversal(t *testing.T) {
 	blocked := []string{
 		".env",
 		"subdir/.env.local",
-		"kopos.toml",
+		"roboticus.toml",
 		"config-overrides.toml",
 		"wallet.json",
 		"/etc/passwd",

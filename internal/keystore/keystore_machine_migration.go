@@ -32,13 +32,13 @@ var errKeystoreMigrationLostSecrets = errors.New(
 	"keystore: migration verified open but lost secrets; original restored")
 
 const (
-	machineKeyPrefix       = "kopos-machine-key:"
-	legacyMachineKeyPrefix = "roboticus-machine-key:"
+	machineKeyPrefix       = "roboticus-machine-key:"
+	legacyMachineKeyPrefix = "kopos-machine-key:"
 )
 
 // legacyMachinePassphraseFor maps a current machine passphrase onto the
 // pre-rename derivation of the SAME machine-id. It returns "" for anything that
-// is not a machine-derived passphrase, so an operator-supplied KOPOS_MASTER_KEY
+// is not a machine-derived passphrase, so an operator-supplied ROBOTICUS_MASTER_KEY
 // is never transformed.
 func legacyMachinePassphraseFor(passphrase string) string {
 	id, ok := strings.CutPrefix(passphrase, machineKeyPrefix)
@@ -100,7 +100,7 @@ func openMachineKeystoreReport(path, passphrase string, explicitKey bool) (*Keys
 
 	log.Warn().Str("keystore", path).Msg(
 		"keystore: opened with the pre-rename machine key and is being migrated to the current one; " +
-			"this is a one-time repair of a keystore written before the roboticus to kopos rename")
+			"this is a one-time repair of a keystore written before the kopos to roboticus rename")
 
 	// The original goes to disk BEFORE anything is rewritten, so no combination of failures below
 	// can lose it. Without a backup there is no rewrite: the keystore stays open for this run under

@@ -1,4 +1,4 @@
-// APPROVED OFF-PIPELINE LLM CALLER: `kopos models check --live` sends one minimal
+// APPROVED OFF-PIPELINE LLM CALLER: `roboticus models check --live` sends one minimal
 // health probe directly to each provider in the configured fallback chain (KOP-322).
 package models
 
@@ -38,7 +38,7 @@ type ModelChainCheckEntry struct {
 	Issues             []string `json:"issues,omitempty"`
 }
 
-// ModelChainCheckReport is the JSON/table output of `kopos models check`.
+// ModelChainCheckReport is the JSON/table output of `roboticus models check`.
 type ModelChainCheckReport struct {
 	Ready   bool                   `json:"ready"`
 	Live    bool                   `json:"live"`

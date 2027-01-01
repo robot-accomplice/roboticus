@@ -369,7 +369,7 @@ func TestLoop_NormalizesAllowedTildePathBeforePolicy(t *testing.T) {
 	if err != nil || home == "" {
 		t.Fatalf("UserHomeDir() failed: %v", err)
 	}
-	root, err := os.MkdirTemp(home, ".kopos-loop-tilde-*")
+	root, err := os.MkdirTemp(home, ".roboticus-loop-tilde-*")
 	if err != nil {
 		t.Fatalf("create home temp dir: %v", err)
 	}

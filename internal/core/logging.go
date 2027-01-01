@@ -15,10 +15,10 @@ import (
 )
 
 // DaemonLogFileName is the operational log file the daemon writes inside
-// Server.LogDir. The `kopos logs` command reads *.log files from that same
+// Server.LogDir. The `roboticus logs` command reads *.log files from that same
 // directory, so the producer (this sink) and the consumer (the logs command)
 // agree on one location.
-const DaemonLogFileName = "kopos.log"
+const DaemonLogFileName = "roboticus.log"
 
 // logging.go centralizes logger construction, level management, and contextual
 // correlation so logging configuration is homogenous: every surface shares ONE
@@ -54,7 +54,7 @@ var (
 	currentLogWriter *dailyLogWriter
 )
 
-// ConfigureLogger installs the canonical kopos logger as the global logger.
+// ConfigureLogger installs the canonical roboticus logger as the global logger.
 // This is the only place the logger is constructed. Pass nil for the default
 // destination (os.Stderr). format selects the encoding: LogFormatJSON emits
 // structured JSON; anything else (the default) emits the human-readable console
@@ -107,7 +107,7 @@ func rebuildLogger() {
 // operational log to. logDir is the raw Server.LogDir value (which may be empty,
 // or tilde-prefixed). Empty falls back to the same default as DefaultConfig
 // (<dataDir>/logs); a leading ~ is expanded. The file name is DaemonLogFileName,
-// matching what the `kopos logs` command reads back.
+// matching what the `roboticus logs` command reads back.
 func ResolveDaemonLogFilePath(logDir string) string {
 	dir := strings.TrimSpace(logDir)
 	if dir == "" {

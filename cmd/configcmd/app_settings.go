@@ -123,7 +123,7 @@ func (e *appSettingEnv) reportBlocked(ctx context.Context, out io.Writer) error 
 	if _, err := fmt.Fprintf(out, "Features still blocked until set: %s\n", strings.Join(blocked, "; ")); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(out, "Set one later with: kopos config set-app-setting <key> <value>  (--stdin for secrets)")
+	_, err = fmt.Fprintln(out, "Set one later with: roboticus config set-app-setting <key> <value>  (--stdin for secrets)")
 	return err
 }
 
@@ -179,7 +179,7 @@ func openAppSettingEnvFor(cfg *core.Config) (*appSettingEnv, func(), error) {
 
 func finishSetup(cmd *cobra.Command, scanner *bufio.Scanner) {
 	promptAppSettingsAfterSetup(cmd, scanner)
-	fmt.Println("Run 'kopos serve' to start.")
+	fmt.Println("Run 'roboticus serve' to start.")
 }
 
 // promptAppSettingsAfterSetup asks for unset required app settings. It never fails setup: problems

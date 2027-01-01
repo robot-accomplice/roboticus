@@ -14,22 +14,22 @@ import (
 )
 
 // daemonLogDatePattern matches the dated daemon log files this writer produces.
-// Undated files (the legacy kopos.log) deliberately do not match: retention
+// Undated files (the legacy roboticus.log) deliberately do not match: retention
 // only ever removes files it created, so an operator's own kept log is never a
 // casualty of a retention setting.
-var daemonLogDatePattern = regexp.MustCompile(`^kopos\.(\d{4}-\d{2}-\d{2})\.log$`)
+var daemonLogDatePattern = regexp.MustCompile(`^roboticus\.(\d{4}-\d{2}-\d{2})\.log$`)
 
 const daemonLogDayFormat = "2006-01-02"
 
 // DaemonLogFileNameFor returns the daemon log file name for a given day.
 func DaemonLogFileNameFor(day time.Time) string {
-	return fmt.Sprintf("kopos.%s.log", day.Format(daemonLogDayFormat))
+	return fmt.Sprintf("roboticus.%s.log", day.Format(daemonLogDayFormat))
 }
 
 // dailyLogWriter writes the daemon's operational log to one file PER DAY, rolling
 // over at the day boundary and pruning older days beyond the retention window.
 //
-// The previous sink opened a single kopos.log with O_APPEND and never rotated
+// The previous sink opened a single roboticus.log with O_APPEND and never rotated
 // or pruned, while server.log_max_days was defined, defaulted and documented but
 // read by nothing. The result was one 40-day file: a search for any string found
 // five-week-old lines with nothing to mark them as old, so stale evidence read as

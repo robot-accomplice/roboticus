@@ -37,7 +37,7 @@ func DaemonControlClient() (daemoncontrol.Client, error) {
 }
 
 // DaemonAPIKey is the one place the CLI reads the key it presents to a running daemon:
-// server.api_key, set by --api-key, KOPOS_API_KEY, or the config file (in that order).
+// server.api_key, set by --api-key, ROBOTICUS_API_KEY, or the config file (in that order).
 // Empty means the daemon is expected to run without a key (loopback only).
 func DaemonAPIKey() string {
 	return strings.TrimSpace(viper.GetString("server.api_key"))

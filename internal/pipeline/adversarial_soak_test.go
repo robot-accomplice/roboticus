@@ -47,7 +47,7 @@ func TestAdversarialUnitSoak(t *testing.T) {
 		IsLocal:        true,
 	})
 	if err := ec.Probe(ctx); err != nil {
-		t.Fatalf("semantic embedder unreachable (%v); the adversarial unit soak requires it (run `kopos models provision-embedder`)", err)
+		t.Fatalf("semantic embedder unreachable (%v); the adversarial unit soak requires it (run `roboticus models provision-embedder`)", err)
 	}
 	cls := classify.NewGuardSemanticClassifier(ec)
 

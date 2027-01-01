@@ -76,7 +76,7 @@ func (s *Service) EffectiveContextWindow(ctx context.Context, tools []ToolDef) (
 // guardContextCapacity refuses a request that is larger than the route's context window, BEFORE
 // the request is dispatched. It returns nil when the request fits, or when the window is unknown.
 //
-// KOP-201. Recorded failure, ~/.kopos/state.db turn_diagnostic_events, turn
+// KOP-201. Recorded failure, ~/.roboticus/state.db turn_diagnostic_events, turn
 // 0b059fbf0e0c43c7ba909d0075e5bf5e:
 //
 //	{"error":{"code":400,"message":"request (549666 tokens) exceeds the available context size

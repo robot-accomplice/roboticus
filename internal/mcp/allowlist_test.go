@@ -20,8 +20,8 @@ var recordedVaultAllowlist = []string{
 }
 
 const (
-	recordedFSServerEnv  = "KOPOS_MCP_RECORDED_FS_SERVER"
-	recordedFSCallLogEnv = "KOPOS_MCP_RECORDED_FS_CALL_LOG"
+	recordedFSServerEnv  = "ROBOTICUS_MCP_RECORDED_FS_SERVER"
+	recordedFSCallLogEnv = "ROBOTICUS_MCP_RECORDED_FS_CALL_LOG"
 )
 
 // TestMCPRecordedFSServerProcess is a stdio MCP server, run as a child of the test binary. It

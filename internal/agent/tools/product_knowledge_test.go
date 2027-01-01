@@ -17,7 +17,7 @@ func TestProductKnowledgeToolSearchesSourceBackedDocs(t *testing.T) {
 	}
 	tool := NewProductKnowledgeTool(svc)
 
-	result, err := tool.Execute(context.Background(), `{"query":"How do I configure Kopos mail with Proton Bridge?","limit":3}`, nil)
+	result, err := tool.Execute(context.Background(), `{"query":"How do I configure Roboticus mail with Proton Bridge?","limit":3}`, nil)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}

@@ -28,7 +28,7 @@ import (
 // than an operator error, and an advisory about the advisory would be noise.
 //
 // ADVISES and does not restrict, per the same rule as its sibling: it never edits the operator's
-// config. `kopos mechanic repair` comments the keys out. Each key is described by what it actually
+// config. `roboticus mechanic repair` comments the keys out. Each key is described by what it actually
 // does (core.ClassifyUnsupportedKeys): a deprecated key the loader still converts is NOT inert, and
 // telling the operator to remove it would lose the setting.
 func warnUnsupportedConfigKeys(configPath string) {
@@ -50,7 +50,7 @@ func warnUnsupportedConfigKeys(configPath string) {
 		found = append(found, u.Found())
 	}
 	const msg = "the configuration file has keys this version does not read under that name; " +
-		"`kopos mechanic repair` comments them out and changes no effective value"
+		"`roboticus mechanic repair` comments them out and changes no effective value"
 	bootAdvisory(fmt.Sprintf("%s: %s", msg, strings.Join(found, "; ")), func() {
 		log.Warn().
 			Strs("unsupported_keys", keys).

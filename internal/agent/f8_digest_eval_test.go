@@ -4,8 +4,8 @@
 // the context builder, with and without the runtime compaction digest, and measures what each
 // request costs and how much of it a prefix cache can reuse from the previous turn's request.
 //
-//	KOPOS_F8_STORE=<store copy> KOPOS_F8_OUT=<file.jsonl> [KOPOS_F8_BUDGET=24576] \
-//	  [KOPOS_F8_MEMORY=1] [KOPOS_F8_LOG=<ledger.log>] [KOPOS_F8_SHARED_LEDGER=1] \
+//	ROBOTICUS_F8_STORE=<store copy> ROBOTICUS_F8_OUT=<file.jsonl> [ROBOTICUS_F8_BUDGET=24576] \
+//	  [ROBOTICUS_F8_MEMORY=1] [ROBOTICUS_F8_LOG=<ledger.log>] [ROBOTICUS_F8_SHARED_LEDGER=1] \
 //	  go test -tags f8eval -run TestF8DigestReplay -count=1 ./internal/agent/
 //
 // It reproduces the daemon's order: the turn reloads the last 50 persisted messages, then adds the
@@ -58,17 +58,17 @@ type f8Turn struct {
 }
 
 func TestF8DigestReplay(t *testing.T) {
-	path, out := os.Getenv("KOPOS_F8_STORE"), os.Getenv("KOPOS_F8_OUT")
+	path, out := os.Getenv("ROBOTICUS_F8_STORE"), os.Getenv("ROBOTICUS_F8_OUT")
 	if path == "" || out == "" {
-		t.Skip("set KOPOS_F8_STORE and KOPOS_F8_OUT")
+		t.Skip("set ROBOTICUS_F8_STORE and ROBOTICUS_F8_OUT")
 	}
 	budget := f8DefaultInputBudge
-	if v, err := strconv.Atoi(os.Getenv("KOPOS_F8_BUDGET")); err == nil && v > 0 {
+	if v, err := strconv.Atoi(os.Getenv("ROBOTICUS_F8_BUDGET")); err == nil && v > 0 {
 		budget = v
 	}
-	withMemory := os.Getenv("KOPOS_F8_MEMORY") == "1"
-	sharedLedger := os.Getenv("KOPOS_F8_SHARED_LEDGER") == "1"
-	if lp := os.Getenv("KOPOS_F8_LOG"); lp != "" {
+	withMemory := os.Getenv("ROBOTICUS_F8_MEMORY") == "1"
+	sharedLedger := os.Getenv("ROBOTICUS_F8_SHARED_LEDGER") == "1"
+	if lp := os.Getenv("ROBOTICUS_F8_LOG"); lp != "" {
 		// The prompt ledger logs each keep-or-rebuild decision with its reason.
 		lf, err := os.Create(lp)
 		if err != nil {
@@ -266,7 +266,7 @@ func f8Messages(t *testing.T, conn *sql.DB, sid string) []f8Row {
 	return out
 }
 
-// f8MemoryRunes is the size of the simulated retrieval band (KOPOS_F8_MEMORY=1).
+// f8MemoryRunes is the size of the simulated retrieval band (ROBOTICUS_F8_MEMORY=1).
 const f8MemoryRunes = 600
 
 func f8Head(s string, n int) string {

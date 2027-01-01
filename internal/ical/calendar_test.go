@@ -9,7 +9,7 @@ import (
 
 func TestRoundTripKeepsEveryValue(t *testing.T) {
 	want := Event{
-		UID:         "round-trip-1@kopos",
+		UID:         "round-trip-1@roboticus",
 		Start:       time.Date(2026, 11, 15, 9, 30, 0, 0, time.UTC),
 		End:         time.Date(2026, 11, 15, 10, 30, 0, 0, time.UTC),
 		Title:       "Review, then decide",
@@ -62,7 +62,7 @@ func TestRoundTripKeepsEveryValue(t *testing.T) {
 // document holds. The engine never converts it to an inclusive last day.
 func TestRoundTripKeepsAnAllDayDate(t *testing.T) {
 	want := Event{
-		UID:    "all-day-1@kopos",
+		UID:    "all-day-1@roboticus",
 		Start:  time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC),
 		End:    time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC),
 		AllDay: true,
@@ -87,7 +87,7 @@ func TestRoundTripKeepsAnAllDayDate(t *testing.T) {
 // not end the event: the parse reads lines, and the marker is inside a value.
 func TestDescriptionHoldingEndVeventDoesNotTruncateTheParse(t *testing.T) {
 	source := Event{
-		UID:         "injection-1@kopos",
+		UID:         "injection-1@roboticus",
 		Start:       time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC),
 		End:         time.Date(2026, 11, 15, 9, 30, 0, 0, time.UTC),
 		Title:       "Agenda",
@@ -118,7 +118,7 @@ func TestDescriptionHoldingEndVeventDoesNotTruncateTheParse(t *testing.T) {
 func TestFoldedLineParsesBackToOneValue(t *testing.T) {
 	long := strings.Repeat("abcdefghij", 9) + " and a tail with a rune: \u00e9\u00e9\u00e9\u00e9\u00e9"
 	source := Event{
-		UID:   "folded-1@kopos",
+		UID:   "folded-1@roboticus",
 		Start: time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC),
 		Title: long,
 	}
@@ -145,7 +145,7 @@ func TestNestedValarmDoesNotEndOrOverwriteTheEvent(t *testing.T) {
 		"BEGIN:VCALENDAR",
 		"VERSION:2.0",
 		"BEGIN:VEVENT",
-		"UID:alarm-1@kopos",
+		"UID:alarm-1@roboticus",
 		"DTSTART:20261115T090000Z",
 		"BEGIN:VALARM",
 		"ACTION:DISPLAY",
@@ -177,7 +177,7 @@ func TestQuotedParameterValueMayHoldAColon(t *testing.T) {
 	text := strings.Join([]string{
 		"BEGIN:VCALENDAR",
 		"BEGIN:VEVENT",
-		"UID:quoted-1@kopos",
+		"UID:quoted-1@roboticus",
 		`ATTENDEE;CN="Ops: on call";ROLE=REQ-PARTICIPANT:mailto:ops@example.com`,
 		"END:VEVENT",
 		"END:VCALENDAR",
@@ -197,7 +197,7 @@ func TestQuotedParameterValueMayHoldAColon(t *testing.T) {
 
 func TestTZIDPlacesTheTimeInThatZone(t *testing.T) {
 	text := "BEGIN:VCALENDAR" + crlf + "BEGIN:VEVENT" + crlf +
-		"UID:tz-1@kopos" + crlf +
+		"UID:tz-1@roboticus" + crlf +
 		"DTSTART;TZID=Asia/Dubai:20261115T130000" + crlf +
 		"END:VEVENT" + crlf + "END:VCALENDAR" + crlf
 
@@ -212,7 +212,7 @@ func TestTZIDPlacesTheTimeInThatZone(t *testing.T) {
 // place the meeting at the wrong moment and report success.
 func TestUnknownTZIDIsAnError(t *testing.T) {
 	text := "BEGIN:VCALENDAR" + crlf + "BEGIN:VEVENT" + crlf +
-		"UID:tz-2@kopos" + crlf +
+		"UID:tz-2@roboticus" + crlf +
 		"DTSTART;TZID=Not/AZone:20261115T130000" + crlf +
 		"END:VEVENT" + crlf + "END:VCALENDAR" + crlf
 
@@ -225,7 +225,7 @@ func TestUnknownTZIDIsAnError(t *testing.T) {
 // how the assistant reads an event in the principal's time zone (EA-R44).
 func TestFloatingTimeUsesTheSuppliedLocation(t *testing.T) {
 	text := "BEGIN:VCALENDAR" + crlf + "BEGIN:VEVENT" + crlf +
-		"UID:float-1@kopos" + crlf +
+		"UID:float-1@roboticus" + crlf +
 		"DTSTART:20261115T130000" + crlf +
 		"END:VEVENT" + crlf + "END:VCALENDAR" + crlf
 
@@ -253,7 +253,7 @@ func TestFloatingTimeUsesTheSuppliedLocation(t *testing.T) {
 }
 
 func TestVEventWithNoEndIsAnError(t *testing.T) {
-	text := "BEGIN:VCALENDAR" + crlf + "BEGIN:VEVENT" + crlf + "UID:open-1@kopos" + crlf
+	text := "BEGIN:VCALENDAR" + crlf + "BEGIN:VEVENT" + crlf + "UID:open-1@roboticus" + crlf
 	if _, err := ParseCalendar(text, time.UTC); err == nil {
 		t.Fatal("ParseCalendar accepted a VEVENT with no END:VEVENT")
 	}
@@ -276,7 +276,7 @@ func parseOne(t *testing.T, text string) Event {
 // from an inbound invitation, which is untrusted (EA-R17).
 func TestUntrustedValuesCannotWriteNewLines(t *testing.T) {
 	source := Event{
-		UID:       "inject-2@kopos",
+		UID:       "inject-2@roboticus",
 		Start:     time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC),
 		Organizer: "zack@example.com\r\nSUMMARY:Injected organizer",
 		Status:    "CONFIRMED\r\nDESCRIPTION:Injected status",

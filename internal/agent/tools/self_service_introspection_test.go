@@ -17,8 +17,8 @@ func TestConfigValidateTool_ReportsCleanAndUnknownKeys(t *testing.T) {
 	cfg := core.DefaultConfig()
 	holder := core.NewConfigHolder(&cfg)
 
-	cleanPath := filepath.Join(t.TempDir(), "kopos.toml")
-	if err := os.WriteFile(cleanPath, []byte("[agent]\nname = \"Kopos\"\n"), 0o600); err != nil {
+	cleanPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	if err := os.WriteFile(cleanPath, []byte("[agent]\nname = \"Roboticus\"\n"), 0o600); err != nil {
 		t.Fatalf("write clean config: %v", err)
 	}
 	tool := NewConfigValidateTool(&cfg, holder)
@@ -33,7 +33,7 @@ func TestConfigValidateTool_ReportsCleanAndUnknownKeys(t *testing.T) {
 	}
 
 	dirtyPath := filepath.Join(t.TempDir(), "dirty.toml")
-	if err := os.WriteFile(dirtyPath, []byte("[agent]\nname = \"Kopos\"\n[security]\nnonexistent_knob = true\n"), 0o600); err != nil {
+	if err := os.WriteFile(dirtyPath, []byte("[agent]\nname = \"Roboticus\"\n[security]\nnonexistent_knob = true\n"), 0o600); err != nil {
 		t.Fatalf("write dirty config: %v", err)
 	}
 	tool.configPath = dirtyPath
@@ -164,11 +164,11 @@ func TestGetDaemonStatusTool_ReportsRuntimeAndLiveConfig(t *testing.T) {
 	cfg := core.DefaultConfig()
 	cfg.Server.Bind = "127.0.0.1"
 	cfg.Server.Port = 18830
-	cfg.Database.Path = filepath.Join(t.TempDir(), "kopos.db")
+	cfg.Database.Path = filepath.Join(t.TempDir(), "roboticus.db")
 	holder := core.NewConfigHolder(&cfg)
 
 	tool := NewGetDaemonStatusTool("1.7.0-test", &cfg, holder)
-	tool.configPath = filepath.Join(t.TempDir(), "kopos.toml")
+	tool.configPath = filepath.Join(t.TempDir(), "roboticus.toml")
 	tool.SetChatHostBackendGetter(func() string { return "cuda" })
 
 	res, err := tool.Execute(context.Background(), `{}`, &Context{})
@@ -205,7 +205,7 @@ func TestGCModelsTool_DryRunAndApplyPreservesReferencedWeights(t *testing.T) {
 	}
 
 	cfg := core.DefaultConfig()
-	cfg.Database.Path = filepath.Join(instanceDir, "kopos.db")
+	cfg.Database.Path = filepath.Join(instanceDir, "roboticus.db")
 	cfg.Models.LocalChatHost.Enable = true
 	cfg.Models.LocalChatHost.GGUF.File = "active.gguf"
 	holder := core.NewConfigHolder(&cfg)

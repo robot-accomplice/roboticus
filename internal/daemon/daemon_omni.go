@@ -49,7 +49,7 @@ func (d *Daemon) ensureOmniReady(ctx context.Context, cfg *core.Config) (*omni.C
 	}
 
 	if !d.omniInited {
-		outDir := filepath.Join(os.TempDir(), "kopos-omni-out")
+		outDir := filepath.Join(os.TempDir(), "roboticus-omni-out")
 		if err := os.MkdirAll(outDir, 0o700); err != nil {
 			return nil, "", fmt.Errorf("create omni output dir: %w", err)
 		}

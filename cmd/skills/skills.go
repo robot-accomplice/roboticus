@@ -309,7 +309,7 @@ func commandContext(cmd *cobra.Command) context.Context {
 
 func init() {
 	skillsCatalogListCmd.Flags().StringP("query", "q", "", "Filter catalog by query string")
-	skillsExportCmd.Flags().StringP("output", "o", "kopos-skills-export.tar.gz", "Output file path")
+	skillsExportCmd.Flags().StringP("output", "o", "roboticus-skills-export.tar.gz", "Output file path")
 
 	skillsCmd.AddCommand(
 		skillsListCmd,

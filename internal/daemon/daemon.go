@@ -28,7 +28,7 @@ import (
 	"roboticus/internal/voice"
 )
 
-// Daemon manages the lifecycle of all kopos subsystems.
+// Daemon manages the lifecycle of all roboticus subsystems.
 // Implements kardianos/service.Interface for cross-platform service management
 // (systemd on Linux, launchd on macOS, SCM on Windows).
 type Daemon struct {
@@ -174,7 +174,7 @@ type Daemon struct {
 	// Set in New() from cfg.Daemon.PIDFile (or the default path
 	// returned by PIDFilePath). Daemon.Start writes os.Getpid() here
 	// after the HTTP server is ready; Daemon.Stop removes it as the
-	// last cleanup step. The PID file is what `kopos daemon
+	// last cleanup step. The PID file is what `roboticus daemon
 	// stop` reads to find a running daemon without re-booting the
 	// 12-step subsystem stack.
 	pidFilePath string

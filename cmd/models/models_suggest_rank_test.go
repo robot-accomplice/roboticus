@@ -181,7 +181,7 @@ func TestUnmeasuredExerciseAdvice_RecommendsLocalModelFirst(t *testing.T) {
 		t.Fatal("expected unmeasured scan to report hasMeasuredModels=false")
 	}
 	advice := unmeasuredExerciseAdvice(ranked)
-	if !strings.Contains(advice, "kopos models exercise ollama/qwen3") {
+	if !strings.Contains(advice, "roboticus models exercise ollama/qwen3") {
 		t.Fatalf("advice = %q, want recommendation to exercise local model first", advice)
 	}
 }

@@ -12,7 +12,7 @@ import (
 func TestIsDuplicateInspirationIdea_EvidenceAndJaccard(t *testing.T) {
 	recent := []db.InspirationDedupCandidate{
 		{
-			Title:        "Review Kopos Engine Code",
+			Title:        "Review Roboticus Engine Code",
 			NextStep:     "Read the files in ~/code/outrider/kopos-engine",
 			EvidenceRefs: []string{"working_memory:baa955f7"},
 		},
@@ -20,7 +20,7 @@ func TestIsDuplicateInspirationIdea_EvidenceAndJaccard(t *testing.T) {
 
 	// Same evidence ref rephrased with a different title must be suppressed.
 	if !isDuplicateInspirationIdea(db.InspirationDedupCandidate{
-		Title:        "Analyze Kopos Engine Code",
+		Title:        "Analyze Roboticus Engine Code",
 		NextStep:     "Inspect architecture",
 		EvidenceRefs: []string{"working_memory:baa955f7"},
 	}, recent, 0.45) {
@@ -29,7 +29,7 @@ func TestIsDuplicateInspirationIdea_EvidenceAndJaccard(t *testing.T) {
 
 	// Different evidence ref, but rephrased duplicate topic exceeding Jaccard threshold must be suppressed.
 	if !isDuplicateInspirationIdea(db.InspirationDedupCandidate{
-		Title:        "Analyze Kopos Engine Code",
+		Title:        "Analyze Roboticus Engine Code",
 		NextStep:     "Read the files in ~/code/outrider/kopos-engine",
 		EvidenceRefs: []string{"episodic_memory:ep-new"},
 	}, recent, 0.45) {
@@ -54,7 +54,7 @@ func TestPhaseInspirationReflection_SuppressesRephrasedAndStaleEvidence(t *testi
 	if _, err := store.ExecContext(ctx, `
 		INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state, updated_at)
 		VALUES
-			('fact-fresh', 'project', 'kopos', 'Review Kopos Engine Code', 0.9, 'active', datetime('now')),
+			('fact-fresh', 'project', 'roboticus', 'Review Roboticus Engine Code', 0.9, 'active', datetime('now')),
 			('fact-stale', 'project', 'old', 'Old December GitHub notification', 0.9, 'active', datetime('now', '-30 days'))`); err != nil {
 		t.Fatal(err)
 	}
@@ -72,18 +72,18 @@ func TestPhaseInspirationReflection_SuppressesRephrasedAndStaleEvidence(t *testi
 	// Seed an existing pending idea citing fact-fresh.
 	if _, err := repo.InsertIdea(ctx, db.InspirationIdeaRow{
 		ID:           "idea-1",
-		Title:        "Review Kopos Engine Code",
+		Title:        "Review Roboticus Engine Code",
 		Rationale:    "Open loop",
 		NextStep:     "Read kopos-engine files",
 		EvidenceRefs: []string{"semantic_memory:fact-fresh"},
-		DedupHash:    inspirationDedupHash("Review Kopos Engine Code", ""),
+		DedupHash:    inspirationDedupHash("Review Roboticus Engine Code", ""),
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	// Reflection tries to re-propose a rephrased title citing the same evidence ref; must write 0 new ideas.
 	extractor := &stubInspirationExtractor{
-		reply: `{"ideas":[{"title":"Analyze Kopos Engine Code","rationale":"Still open","next_step":"Inspect kopos-engine","evidence":["semantic_memory:fact-fresh"]}]}`,
+		reply: `{"ideas":[{"title":"Analyze Roboticus Engine Code","rationale":"Still open","next_step":"Inspect kopos-engine","evidence":["semantic_memory:fact-fresh"]}]}`,
 	}
 	p := &ConsolidationPipeline{
 		FactExtractor:  extractor,

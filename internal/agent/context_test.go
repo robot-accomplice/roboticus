@@ -220,7 +220,7 @@ func TestContextBuilder_ReturnToOriginalTopicIncludesCurrentSessionTopicAnchor(t
 	cb.SetSystemPrompt("base system prompt")
 
 	sess := NewSession("ctx-topic-anchor", "agent-1", "TestBot")
-	sess.AddUserMessageWithTopic("I want to think broadly about technical debt in Kopos.", "topic-1")
+	sess.AddUserMessageWithTopic("I want to think broadly about technical debt in Roboticus.", "topic-1")
 	sess.AddAssistantMessageWithTopic("Consider maintainability, scalability, and tests.", nil, "topic-1")
 	sess.AddUserMessageWithTopic("Narrow that to agent behavior and continuity.", "topic-2")
 	sess.AddAssistantMessageWithTopic("The most important risk is losing context across turns.", nil, "topic-2")
@@ -230,7 +230,7 @@ func TestContextBuilder_ReturnToOriginalTopicIncludesCurrentSessionTopicAnchor(t
 	sess.AddAssistantMessageWithTopic("There are 63 markdown files under docs.", nil, "topic-4")
 	sess.AddUserMessageWithTopic("By the way, explain ROVER in one sentence.", "topic-5")
 	sess.AddAssistantMessageWithTopic("ROVER means Retrieve, Orient, Validate, Execute, Reflect.", nil, "topic-5")
-	sess.AddUserMessageWithTopic("Return to the original topic. What did we narrow the Kopos technical-debt discussion down to?", "topic-6")
+	sess.AddUserMessageWithTopic("Return to the original topic. What did we narrow the Roboticus technical-debt discussion down to?", "topic-6")
 
 	req := cb.BuildRequest(sess)
 	joined := strings.ToLower(joinRequestMessages(req.Messages))

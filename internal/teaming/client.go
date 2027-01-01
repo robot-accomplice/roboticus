@@ -15,7 +15,7 @@ import (
 	"roboticus/internal/db"
 )
 
-// Client sends authenticated A2A v1 requests to configured peer Kopos instances
+// Client sends authenticated A2A v1 requests to configured peer Roboticus instances
 // and records auditable peer_interaction_receipts.
 type Client struct {
 	SelfName string

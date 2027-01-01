@@ -47,7 +47,7 @@ func defaultPeerTimeout(cfg core.A2AConfig) time.Duration {
 
 // --- ListPeersTool ---
 
-// ListPeersTool lists configured Kopos peer instances and optionally probes their live status.
+// ListPeersTool lists configured Roboticus peer instances and optionally probes their live status.
 type ListPeersTool struct {
 	Runtime *TeamingRuntime
 }
@@ -56,7 +56,7 @@ func (t *ListPeersTool) Name() string       { return "list_peers" }
 func (t *ListPeersTool) Risk() RiskLevel    { return RiskSafe }
 func (t *ListPeersTool) ParallelSafe() bool { return true }
 func (t *ListPeersTool) Description() string {
-	return "List configured Kopos peer instances for multi-instance teaming and optionally probe their live health, model, and running-turn load."
+	return "List configured Roboticus peer instances for multi-instance teaming and optionally probe their live health, model, and running-turn load."
 }
 func (t *ListPeersTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{
@@ -117,7 +117,7 @@ func (t *ListPeersTool) Execute(ctx context.Context, params string, _ *Context) 
 
 // --- DelegateToPeerTool ---
 
-// DelegateToPeerTool delegates a task to a peer Kopos instance or polls an existing job.
+// DelegateToPeerTool delegates a task to a peer Roboticus instance or polls an existing job.
 type DelegateToPeerTool struct {
 	Runtime *TeamingRuntime
 }
@@ -125,7 +125,7 @@ type DelegateToPeerTool struct {
 func (t *DelegateToPeerTool) Name() string    { return "delegate_to_peer" }
 func (t *DelegateToPeerTool) Risk() RiskLevel { return RiskCaution }
 func (t *DelegateToPeerTool) Description() string {
-	return "Delegate a task to a configured peer Kopos instance (e.g. arrakis or mac) over A2A. Supports async job submission, waiting for completion, or polling an existing job_id."
+	return "Delegate a task to a configured peer Roboticus instance (e.g. arrakis or mac) over A2A. Supports async job submission, waiting for completion, or polling an existing job_id."
 }
 func (t *DelegateToPeerTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{
@@ -193,7 +193,7 @@ func (t *DelegateToPeerTool) Execute(ctx context.Context, params string, _ *Cont
 
 // --- QueryPeerMemoryTool ---
 
-// QueryPeerMemoryTool searches a peer Kopos instance's semantic memory and shared knowledge.
+// QueryPeerMemoryTool searches a peer Roboticus instance's semantic memory and shared knowledge.
 type QueryPeerMemoryTool struct {
 	Runtime *TeamingRuntime
 }
@@ -202,7 +202,7 @@ func (t *QueryPeerMemoryTool) Name() string       { return "query_peer_memory" }
 func (t *QueryPeerMemoryTool) Risk() RiskLevel    { return RiskSafe }
 func (t *QueryPeerMemoryTool) ParallelSafe() bool { return true }
 func (t *QueryPeerMemoryTool) Description() string {
-	return "Search a configured peer Kopos instance's semantic memory and shared knowledge."
+	return "Search a configured peer Roboticus instance's semantic memory and shared knowledge."
 }
 func (t *QueryPeerMemoryTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{
@@ -253,7 +253,7 @@ type ShareWithPeerTool struct {
 func (t *ShareWithPeerTool) Name() string    { return "share_with_peer" }
 func (t *ShareWithPeerTool) Risk() RiskLevel { return RiskCaution }
 func (t *ShareWithPeerTool) Description() string {
-	return "Share a durable fact, decision, or knowledge entry into a peer Kopos instance's semantic memory."
+	return "Share a durable fact, decision, or knowledge entry into a peer Roboticus instance's semantic memory."
 }
 func (t *ShareWithPeerTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{
@@ -307,7 +307,7 @@ type TransferPeerArtifactTool struct {
 func (t *TransferPeerArtifactTool) Name() string    { return "transfer_peer_artifact" }
 func (t *TransferPeerArtifactTool) Risk() RiskLevel { return RiskCaution }
 func (t *TransferPeerArtifactTool) Description() string {
-	return "Transfer a file from your workspace to a peer Kopos instance's peer-artifacts directory."
+	return "Transfer a file from your workspace to a peer Roboticus instance's peer-artifacts directory."
 }
 func (t *TransferPeerArtifactTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{

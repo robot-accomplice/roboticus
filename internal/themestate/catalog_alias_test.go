@@ -18,7 +18,7 @@ import (
 // The consequence is production, not cosmetic: after the first install of any bundled/url-textured
 // catalog theme, core.DownloadThemeTextures sees a Kind it does not recognise as needing
 // materialisation, takes its fast-exit, and copies NO texture file. A later reinstall -- or an
-// install into a freshly-created ~/.kopos -- silently produces a theme with a missing texture.
+// install into a freshly-created ~/.roboticus -- silently produces a theme with a missing texture.
 func TestInstallCatalogTheme_DoesNotCorruptCatalogGlobal(t *testing.T) {
 	const themeID = "psychedelic-freakout-marble"
 

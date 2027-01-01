@@ -32,7 +32,7 @@ func TestCollectFirmwarePaths_PrefersWorkspaceOverConfigDir(t *testing.T) {
 		t.Fatalf("mkdir workspaceDir: %v", err)
 	}
 
-	configPath := filepath.Join(configDir, "kopos.toml")
+	configPath := filepath.Join(configDir, "roboticus.toml")
 	testutil.WriteTOML(t, configPath, map[string]any{
 		"agent": map[string]any{
 			"id":        "test-agent",
@@ -70,7 +70,7 @@ func TestCollectFirmwarePaths_PrefersWorkspaceOverConfigDir(t *testing.T) {
 // where workspace == filepath.Dir(configPath) — no duplicate candidates.
 func TestCollectFirmwarePaths_DefaultWorkspaceNotDuplicated(t *testing.T) {
 	tmp := t.TempDir()
-	configPath := filepath.Join(tmp, "kopos.toml")
+	configPath := filepath.Join(tmp, "roboticus.toml")
 	testutil.WriteTOML(t, configPath, map[string]any{
 		"agent": map[string]any{
 			"id":        "test-agent",
@@ -94,7 +94,7 @@ func TestCollectFirmwarePaths_DefaultWorkspaceNotDuplicated(t *testing.T) {
 // maintenance still finds firmware in the legacy location.
 func TestCollectFirmwarePaths_ConfigLoadFailureFallsBack(t *testing.T) {
 	tmp := t.TempDir()
-	configPath := filepath.Join(tmp, "kopos.toml")
+	configPath := filepath.Join(tmp, "roboticus.toml")
 	// Intentionally do NOT create the config file.
 
 	paths := collectFirmwarePaths(configPath)
@@ -118,11 +118,11 @@ func TestCollectFirmwarePaths_ConfigLoadFailureFallsBack(t *testing.T) {
 }
 
 // TestCollectFirmwarePaths_ExpandsTildeInWorkspace is the v1.0.6 P1-G
-// regression. The default config written by `kopos config init` sets
-// `workspace = "~/.kopos/workspace"`. Pre-fix,
+// regression. The default config written by `roboticus config init` sets
+// `workspace = "~/.roboticus/workspace"`. Pre-fix,
 // core.LoadConfigFromFile returned those strings literally without
 // expanding ~ — so collectFirmwarePaths ended up returning
-// `"~/.kopos/workspace/FIRMWARE.toml"` (a literal path with the
+// `"~/.roboticus/workspace/FIRMWARE.toml"` (a literal path with the
 // tilde character) and subsequent os.Stat failed, silently skipping
 // migration for anyone using the default workspace.
 //
@@ -135,11 +135,11 @@ func TestCollectFirmwarePaths_ExpandsTildeInWorkspace(t *testing.T) {
 	testutil.SetHome(t, isolatedHome)
 
 	tmp := t.TempDir()
-	configPath := filepath.Join(tmp, "kopos.toml")
+	configPath := filepath.Join(tmp, "roboticus.toml")
 	cfgContent := `
 [agent]
 id = "test-agent"
-workspace = "~/.kopos/workspace"
+workspace = "~/.roboticus/workspace"
 `
 	if err := os.WriteFile(configPath, []byte(cfgContent), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
@@ -151,8 +151,8 @@ workspace = "~/.kopos/workspace"
 	}
 
 	// The primary candidate MUST be the expanded workspace path, NOT
-	// the literal "~/.kopos/workspace/FIRMWARE.toml".
-	expectedWorkspace := filepath.Join(isolatedHome, ".kopos", "workspace", "FIRMWARE.toml")
+	// the literal "~/.roboticus/workspace/FIRMWARE.toml".
+	expectedWorkspace := filepath.Join(isolatedHome, ".roboticus", "workspace", "FIRMWARE.toml")
 	if paths[0] != expectedWorkspace {
 		t.Fatalf("primary firmware path = %q; want expanded workspace %q — did LoadConfigFromFile skip NormalizePaths again?", paths[0], expectedWorkspace)
 	}

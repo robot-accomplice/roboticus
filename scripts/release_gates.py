@@ -133,7 +133,7 @@ GATES = [
          cmd="bash scripts/run-embedder-soak.sh", ci=False, needs=["host"],
          note="Treats a SKIP as a FAILURE, so a degraded or absent embedder cannot pass "
               "silently. A bare `go test -tags soak` would skip to green. Runs the soaks under "
-              "`kopos models embedder-check --hold`: the live sidecar if there is one (a daemon's), "
+              "`roboticus models embedder-check --hold`: the live sidecar if there is one (a daemon's), "
               "else one it starts and stops, so it shares the instance embedder-reachability used."),
 
     # ---- pre-soak: ordered, and two are the operator's ----------------------------------
@@ -222,7 +222,7 @@ def host_is_quiesced():
     """A 4h soak must own the machine. Enumerate by exact process name, never a bare pattern:
     a `pkill -f` once matched the monitoring process too."""
     busy = []
-    for name in ("kopos", "llama-server", "ollama", "mlx_lm.server", "vllm"):
+    for name in ("roboticus", "llama-server", "ollama", "mlx_lm.server", "vllm"):
         r = subprocess.run(["pgrep", "-x", name], capture_output=True, text=True)
         if r.returncode == 0 and r.stdout.strip():
             busy.append(f"{name} (pids {r.stdout.split()})")

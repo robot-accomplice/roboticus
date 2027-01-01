@@ -31,7 +31,7 @@ func repoRootForTest(t *testing.T) string {
 	}
 }
 
-// A fresh, air-gapped install has NO fetched pack under ~/.kopos/product-knowledge. The
+// A fresh, air-gapped install has NO fetched pack under ~/.roboticus/product-knowledge. The
 // service must still resolve product knowledge from the embedded pack, or the agent is blind to
 // its own config/function offline (KOP-92 (#325) offline-first).
 func TestService_ResolvesFromEmbeddedWhenNoFilesystemPack(t *testing.T) {
@@ -66,7 +66,7 @@ func TestService_SurfacesCorruptFetchedPack_ThenFallsBackToEmbedded(t *testing.T
 	manifest := `{"schema_version":"0.1.0","authority":"source_backed",` +
 		`"rules":["do_not_store_derivable_content","cli_inventory_derives_from_help"],` +
 		`"sources":[{"id":"x","path":"docs/MISSING.md","audience":"operator","surfaces":["cli"],"categories":["overview"]}],` +
-		`"derivations":[{"id":"cli-root-help","kind":"cli_help","command":["kopos","--help"],"categories":["cli"]}],` +
+		`"derivations":[{"id":"cli-root-help","kind":"cli_help","command":["roboticus","--help"],"categories":["cli"]}],` +
 		`"required_categories":["overview","cli"]}`
 	if err := os.WriteFile(filepath.Join(pkDir, "manifest.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestService_SurfacesCorruptFetchedPack_ThenFallsBackToEmbedded(t *testing.T
 	}
 }
 
-// A leftover on-disk pack from an older release (for example v1.4.0 in ~/.kopos/product-knowledge)
+// A leftover on-disk pack from an older release (for example v1.4.0 in ~/.roboticus/product-knowledge)
 // must NOT silently shadow a newer embedded pack compiled into the upgraded binary.
 func TestService_PrefersNewerEmbeddedPackOverStaleDiskPack(t *testing.T) {
 	root := t.TempDir()
@@ -103,7 +103,7 @@ func TestService_PrefersNewerEmbeddedPackOverStaleDiskPack(t *testing.T) {
 	staleManifest := `{"schema_version":"0.1.0","pack_version":"1.4.0.0","release":"v1.4.0","authority":"source_backed",` +
 		`"rules":["do_not_store_derivable_content","cli_inventory_derives_from_help"],` +
 		`"sources":[{"id":"wiki-home","path":"docs/wiki/Home.md","audience":"operator","surfaces":["wiki"],"categories":["overview"]}],` +
-		`"derivations":[{"id":"cli-root-help","kind":"cli_help","command":["kopos","--help"],"categories":["cli"]}],` +
+		`"derivations":[{"id":"cli-root-help","kind":"cli_help","command":["roboticus","--help"],"categories":["cli"]}],` +
 		`"required_categories":["overview","cli"]}`
 	if err := os.WriteFile(filepath.Join(pkDir, "manifest.json"), []byte(staleManifest), 0o644); err != nil {
 		t.Fatal(err)

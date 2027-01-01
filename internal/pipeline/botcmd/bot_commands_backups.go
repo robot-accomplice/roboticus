@@ -10,7 +10,7 @@ import (
 )
 
 // SetTurnBackupRoot overrides the base directory used by /backups and /undo.
-// When empty, DefaultTurnBackupRoot() (under the kopos data directory) is used.
+// When empty, DefaultTurnBackupRoot() (under the roboticus data directory) is used.
 func (h *BotCommandHandler) SetTurnBackupRoot(root string) {
 	h.turnBackupRoot = root
 }

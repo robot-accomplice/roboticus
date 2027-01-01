@@ -94,7 +94,7 @@ func (t *WebSearchTool) Execute(ctx context.Context, params string, _ *Context) 
 		req.Header.Set("Authorization", "Bearer "+t.apiKey)
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "Kopos/1.0 (+https://kopos.ai)")
+	req.Header.Set("User-Agent", "Roboticus/1.0 (+https://kopos.ai)")
 
 	resp, err := t.httpClient.Do(req)
 	if err != nil {
@@ -248,7 +248,7 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, tctx *Contex
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "Kopos/1.0")
+	req.Header.Set("User-Agent", "Roboticus/1.0")
 	for k, v := range p.Headers {
 		req.Header.Set(k, v)
 	}

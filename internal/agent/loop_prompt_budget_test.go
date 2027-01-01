@@ -17,7 +17,7 @@ func totalMessageChars(msgs []llm.Message) int {
 }
 
 // Required test 1 (KOP-498): Build a session whose real prompt exceeds input_budget
-// while the session-only estimate stays below it. Assert that kopos compacts before
+// while the session-only estimate stays below it. Assert that roboticus compacts before
 // the call is sent.
 func TestLoop_CompactsBeforeCallWhenRealPromptExceedsInputBudget(t *testing.T) {
 	const contextWindow = 16384

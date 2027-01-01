@@ -19,8 +19,8 @@ import (
 // sidecars do not collide with a production instance's (which keep the defaults).
 // Production never sets them. See SidecarPortFromEnv.
 const (
-	EnvEmbedderPort    = "KOPOS_EMBEDDER_PORT"
-	EnvChatSidecarPort = "KOPOS_CHAT_SIDECAR_PORT"
+	EnvEmbedderPort    = "ROBOTICUS_EMBEDDER_PORT"
+	EnvChatSidecarPort = "ROBOTICUS_CHAT_SIDECAR_PORT"
 )
 
 // SidecarPortFromEnv returns the port named by env, or defaultPort when it is unset,
@@ -37,7 +37,7 @@ func SidecarPortFromEnv(env string, defaultPort int) int {
 	return defaultPort
 }
 
-// The bundled embedder sidecar is a kopos-managed llama-server process
+// The bundled embedder sidecar is a roboticus-managed llama-server process
 // serving the pinned nomic GGUF over a loopback OpenAI-compatible API. It is a
 // local Provider like Ollama — the Embed FormatOpenAI path (with the nomic task
 // prefix) already speaks to it, so binding the sidecar needs no new request
@@ -61,7 +61,7 @@ const (
 type EngineKind string
 
 const (
-	// EngineBundled: the kopos-managed llama-server sidecar over the pinned
+	// EngineBundled: the roboticus-managed llama-server sidecar over the pinned
 	// nomic GGUF. Its value IS the canonical runtime name, bundled-llama.cpp
 	// (core.BundledRuntimeName) -- there is exactly one bundled sidecar provider and
 	// the bare token "bundled" is retired terminology (see legacyEngineBundledValue).

@@ -32,7 +32,7 @@ func TestSmoke_Discovery(t *testing.T) {
 	resp = get(t, client, base+"/.well-known/agent.json")
 	assertStatus(t, resp, 200)
 	body = readJSON(t, resp)
-	if body["name"] != "kopos" {
+	if body["name"] != "roboticus" {
 		t.Fatalf("agent card name = %v", body["name"])
 	}
 	t.Logf("PASS: agent card — name=%v, version=%v", body["name"], body["version"])

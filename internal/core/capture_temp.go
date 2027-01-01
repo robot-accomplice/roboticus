@@ -11,8 +11,8 @@ import (
 // domain scans for.
 //
 // Each of camera, video and voice used to call os.MkdirTemp with its own
-// hand-written prefix ("kopos-imagesnap-", "kopos-video-frames-",
-// "kopos-piper-", ...). Any sweep for them would have been a second
+// hand-written prefix ("roboticus-imagesnap-", "roboticus-video-frames-",
+// "roboticus-piper-", ...). Any sweep for them would have been a second
 // hand-written list of the same names, drifting the first time a subsystem added
 // a capture path -- and a stranded capture dir is invisible: it lives outside the
 // instance tree, so nothing in the instance's own disk accounting ever sees it.
@@ -21,7 +21,7 @@ import (
 // These directories are transient by contract: the creator removes its own
 // directory when the capture completes. One that survives is evidence its process
 // died mid-capture, which is precisely what makes it reclaimable.
-const CaptureTempPrefix = "kopos-capture-"
+const CaptureTempPrefix = "roboticus-capture-"
 
 // NewCaptureTempDir creates a scratch directory for one transient media capture.
 // kind is a short subsystem label ("imagesnap", "voice-record") recorded in the

@@ -50,17 +50,17 @@ func TestUpdateStateRoundTrip(t *testing.T) {
 }
 
 func TestResolveRegistryURL(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "kopos.toml")
+	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(configPath, []byte("[update]\nregistry_url = \"https://config.example/manifest.json\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	t.Setenv("KOPOS_REGISTRY_URL", "")
+	t.Setenv("ROBOTICUS_REGISTRY_URL", "")
 	if got := ResolveRegistryURL(configPath); got != "https://config.example/manifest.json" {
 		t.Fatalf("ResolveRegistryURL from config = %q", got)
 	}
 
-	t.Setenv("KOPOS_REGISTRY_URL", "https://env.example/manifest.json")
+	t.Setenv("ROBOTICUS_REGISTRY_URL", "https://env.example/manifest.json")
 	if got := ResolveRegistryURL(configPath); got != "https://env.example/manifest.json" {
 		t.Fatalf("ResolveRegistryURL from env = %q", got)
 	}
@@ -69,7 +69,7 @@ func TestResolveRegistryURL(t *testing.T) {
 func TestApplyProvidersUpdateAndSkillsUpdate(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	configPath := filepath.Join(home, "kopos.toml")
+	configPath := filepath.Join(home, "roboticus.toml")
 	skillsDir := filepath.Join(home, "custom-skills")
 	providersPath := filepath.Join(home, "custom-providers.toml")
 	testutil.WriteTOML(t, configPath, map[string]any{
@@ -115,7 +115,7 @@ func TestApplyProvidersUpdateAndSkillsUpdate(t *testing.T) {
 	registryURL := server.URL + "/registry/manifest.json"
 	// Fresh-install path: local providers.toml does not yet exist, so
 	// the function downloads + verifies + writes regardless of the
-	// refreshConfig flag. Pass false to mirror what `kopos upgrade
+	// refreshConfig flag. Pass false to mirror what `roboticus upgrade
 	// all` does without --refresh-config — fresh installs must still
 	// work.
 	changed, err := applyProvidersUpdate(context.Background(), registryURL, configPath, false)
@@ -161,14 +161,14 @@ func TestApplyProvidersUpdateAndSkillsUpdate(t *testing.T) {
 func TestApplyProvidersUpdate_MismatchErrorIsSelfDescribing(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	configPath := filepath.Join(home, "kopos.toml")
+	configPath := filepath.Join(home, "roboticus.toml")
 	if err := os.WriteFile(configPath, []byte(""), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	// The manifest declares a SHA for bytes that DO NOT match what the
 	// pack URL will actually serve. This is the exact shape of the bug
-	// reported against `kopos upgrade all` when the publishing
+	// reported against `roboticus upgrade all` when the publishing
 	// pipeline forgets to regenerate the manifest hash.
 	declaredHash := BytesSHA256([]byte("the manifest claims THIS is the pack body"))
 	servedBody := "but the URL serves THESE bytes instead"
@@ -225,7 +225,7 @@ func TestApplyProvidersUpdate_MismatchErrorIsSelfDescribing(t *testing.T) {
 func TestApplySkillsUpdate_MismatchErrorIsSelfDescribing(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	configPath := filepath.Join(home, "kopos.toml")
+	configPath := filepath.Join(home, "roboticus.toml")
 	skillsDir := filepath.Join(home, "skills")
 	testutil.WriteTOML(t, configPath, map[string]any{
 		"skills": map[string]any{
@@ -298,7 +298,7 @@ func TestApplySkillsUpdate_MismatchErrorIsSelfDescribing(t *testing.T) {
 func TestApplyProvidersUpdate_PreservesLocalEditsByDefault(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	configPath := filepath.Join(home, "kopos.toml")
+	configPath := filepath.Join(home, "roboticus.toml")
 	providersPath := filepath.Join(home, "custom-providers.toml")
 	customConfig := "[providers.openai]\nurl = \"https://my-edited-endpoint.example\"\napi_key = \"sk-user-secret\"\n"
 	testutil.WriteTOML(t, configPath, map[string]any{"providers_file": providersPath}, 0o600)
@@ -356,7 +356,7 @@ func TestApplyProvidersUpdate_PreservesLocalEditsByDefault(t *testing.T) {
 func TestApplyProvidersUpdate_RefreshConfigOverwritesLocal(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	configPath := filepath.Join(home, "kopos.toml")
+	configPath := filepath.Join(home, "roboticus.toml")
 	providersPath := filepath.Join(home, "custom-providers.toml")
 	testutil.WriteTOML(t, configPath, map[string]any{"providers_file": providersPath}, 0o600)
 	if err := os.WriteFile(providersPath, []byte("[providers.old]\nurl = \"http://stale\"\n"), 0o600); err != nil {
@@ -410,7 +410,7 @@ func TestApplyProvidersUpdate_RefreshConfigOverwritesLocal(t *testing.T) {
 func TestApplySkillsUpdate_PreservesPerFile(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	configPath := filepath.Join(home, "kopos.toml")
+	configPath := filepath.Join(home, "roboticus.toml")
 	skillsDir := filepath.Join(home, "skills")
 	if err := os.MkdirAll(skillsDir, 0o700); err != nil {
 		t.Fatal(err)

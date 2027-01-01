@@ -162,7 +162,7 @@ func bootShutdown() {
 // visibility block immediately before "Ready". The warnings have
 // already been logged at zerolog Warn() level and recorded for the
 // dashboard banner — this step is the *interactive* surface so an
-// operator running `kopos serve` in the foreground sees them
+// operator running `roboticus serve` in the foreground sees them
 // before getting to the prompt.
 //
 // The block is deliberately styled to stand out: it uses

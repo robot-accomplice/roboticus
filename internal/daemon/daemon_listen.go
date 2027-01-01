@@ -372,7 +372,7 @@ func (d *Daemon) speakListenReply(ctx context.Context, text string) {
 		if ext == "" {
 			ext = "wav"
 		}
-		tmp, err := os.CreateTemp("", "kopos-tts-*."+ext)
+		tmp, err := os.CreateTemp("", "roboticus-tts-*."+ext)
 		if err != nil {
 			return err
 		}

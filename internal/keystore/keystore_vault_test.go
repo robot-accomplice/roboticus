@@ -65,7 +65,7 @@ func instanceWithMachineKeystore(t *testing.T, secrets map[string]string) (path,
 
 // A new install must get a random key in the vault, never a machine-id.
 func TestOpenInstanceKeystore_FreshInstallKeysTheKeystoreFromTheVault(t *testing.T) {
-	t.Setenv("KOPOS_MASTER_KEY", "")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "")
 	dir := t.TempDir()
 	path, idFile := filepath.Join(dir, "keystore.enc"), filepath.Join(dir, "machine-id")
 	vault := newFakeVault()
@@ -95,7 +95,7 @@ func TestOpenInstanceKeystore_FreshInstallKeysTheKeystoreFromTheVault(t *testing
 
 // The migration is the whole risk: every secret the agent holds moves under a new key.
 func TestOpenInstanceKeystore_MigratesFromMachineIDAndDeletesItOnlyAfterVerify(t *testing.T) {
-	t.Setenv("KOPOS_MASTER_KEY", "")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "")
 	path, idFile := instanceWithMachineKeystore(t, map[string]string{"a": "1", "b": "2"})
 	vault := newFakeVault()
 
@@ -118,7 +118,7 @@ func TestOpenInstanceKeystore_MigratesFromMachineIDAndDeletesItOnlyAfterVerify(t
 }
 
 func TestOpenInstanceKeystore_MachineIDIsGoneAfterMigration(t *testing.T) {
-	t.Setenv("KOPOS_MASTER_KEY", "")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "")
 	path, idFile := instanceWithMachineKeystore(t, map[string]string{"a": "1"})
 	if _, _, err := openInstanceKeystore(path, idFile, newFakeVault()); err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ func TestOpenInstanceKeystore_MachineIDIsGoneAfterMigration(t *testing.T) {
 
 // If the rewrite fails, the old key must still open the old file.
 func TestOpenInstanceKeystore_FailedMigrationKeepsMachineIDAndFile(t *testing.T) {
-	t.Setenv("KOPOS_MASTER_KEY", "")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "")
 	path, idFile := instanceWithMachineKeystore(t, map[string]string{"a": "1"})
 	before, _ := os.ReadFile(path)
 	dir := filepath.Dir(path)
@@ -153,7 +153,7 @@ func TestOpenInstanceKeystore_FailedMigrationKeepsMachineIDAndFile(t *testing.T)
 
 // A crash after the key is stored but before the rewrite must resume, not strand the keystore.
 func TestOpenInstanceKeystore_ResumesAMigrationThatStoppedAfterStoringTheKey(t *testing.T) {
-	t.Setenv("KOPOS_MASTER_KEY", "")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "")
 	path, idFile := instanceWithMachineKeystore(t, map[string]string{"a": "1"})
 	vault := newFakeVault()
 	vault.keys[path] = strings.Repeat("ab", 32)
@@ -169,7 +169,7 @@ func TestOpenInstanceKeystore_ResumesAMigrationThatStoppedAfterStoringTheKey(t *
 
 // Jon's decision: a locked Keychain fails closed. No silent machine-id fallback.
 func TestOpenInstanceKeystore_LockedVaultFailsClosedWithoutFallingBackToMachineID(t *testing.T) {
-	t.Setenv("KOPOS_MASTER_KEY", "")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "")
 	path, idFile := instanceWithMachineKeystore(t, map[string]string{"a": "1"})
 	before, _ := os.ReadFile(path)
 	vault := newFakeVault()
@@ -182,7 +182,7 @@ func TestOpenInstanceKeystore_LockedVaultFailsClosedWithoutFallingBackToMachineI
 	if !errors.Is(err, ErrMasterKeyUnavailable) {
 		t.Fatalf("error must wrap ErrMasterKeyUnavailable: %v", err)
 	}
-	if !strings.Contains(err.Error(), "KOPOS_MASTER_KEY") {
+	if !strings.Contains(err.Error(), "ROBOTICUS_MASTER_KEY") {
 		t.Fatalf("error must name the headless option: %v", err)
 	}
 	if after, _ := os.ReadFile(path); string(after) != string(before) {
@@ -195,7 +195,7 @@ func TestOpenInstanceKeystore_LockedVaultFailsClosedWithoutFallingBackToMachineI
 
 // Headless mode: the operator supplies the key and the vault is never consulted.
 func TestOpenInstanceKeystore_EnvKeyBypassesTheVault(t *testing.T) {
-	t.Setenv("KOPOS_MASTER_KEY", "operator-supplied-key")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "operator-supplied-key")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "keystore.enc")
 	vault := newFakeVault()
@@ -203,7 +203,7 @@ func TestOpenInstanceKeystore_EnvKeyBypassesTheVault(t *testing.T) {
 
 	ks, _, err := openInstanceKeystore(path, filepath.Join(dir, "machine-id"), vault)
 	if err != nil {
-		t.Fatalf("a headless daemon with KOPOS_MASTER_KEY must start with a locked vault: %v", err)
+		t.Fatalf("a headless daemon with ROBOTICUS_MASTER_KEY must start with a locked vault: %v", err)
 	}
 	_ = ks.Set("k", "v")
 	if err := ks.Save(); err != nil {
@@ -219,7 +219,7 @@ func TestOpenInstanceKeystore_EnvKeyBypassesTheVault(t *testing.T) {
 
 // A headless operator with an existing machine-id keystore moves it under their key once.
 func TestOpenInstanceKeystore_EnvKeyMigratesAMachineIDKeystore(t *testing.T) {
-	t.Setenv("KOPOS_MASTER_KEY", "operator-supplied-key")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "operator-supplied-key")
 	path, idFile := instanceWithMachineKeystore(t, map[string]string{"a": "1"})
 
 	ks, _, err := openInstanceKeystore(path, idFile, newFakeVault())
@@ -236,7 +236,7 @@ func TestOpenInstanceKeystore_EnvKeyMigratesAMachineIDKeystore(t *testing.T) {
 
 // An existing keystore whose key is missing from the vault is not "new": do not mint a fresh key over it.
 func TestOpenInstanceKeystore_ExistingKeystoreWithMissingKeyIsAnErrorNotAFreshKey(t *testing.T) {
-	t.Setenv("KOPOS_MASTER_KEY", "")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "keystore.enc")
 	seed, _ := OpenKeystore(KeystoreConfig{Path: path, Passphrase: "some-lost-key"})

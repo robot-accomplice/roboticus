@@ -42,8 +42,8 @@ func TestCheckEmbedderTier_ReportsTheSilentDropToTheNgramFloor(t *testing.T) {
 		t.Fatalf("want one finding for the embedder on the n-gram floor, got %+v", report.Proposed)
 	}
 	got := report.Proposed[0]
-	if !strings.Contains(got.Remediation, "kopos models provision-embedder") {
-		t.Errorf("remediation = %q, want it to name `kopos models provision-embedder`", got.Remediation)
+	if !strings.Contains(got.Remediation, "roboticus models provision-embedder") {
+		t.Errorf("remediation = %q, want it to name `roboticus models provision-embedder`", got.Remediation)
 	}
 	if !strings.Contains(strings.ToLower(got.Remediation), "daemon") {
 		t.Errorf("remediation = %q, want it to name the daemon as a cause: the bundled embedder sidecar is "+
@@ -108,7 +108,7 @@ func TestCapability_RepairReportsTheEmbedderFindingEndToEnd(t *testing.T) {
 		t.Errorf("EmbedderChecked = false, want true: Repair must run the embedder-tier check")
 	}
 
-	const wantRemediation = "kopos models provision-embedder"
+	const wantRemediation = "roboticus models provision-embedder"
 	found := false
 	for _, act := range report.Proposed {
 		if strings.Contains(act.Remediation, wantRemediation) {
@@ -176,7 +176,7 @@ func TestCheckEmbedderTier_UsesTheSuppliedLiveTierWithoutProbing(t *testing.T) {
 	}
 }
 
-// WHY: the CLI (`kopos mechanic check`) has no live client, so without a supplied tier the check
+// WHY: the CLI (`roboticus mechanic check`) has no live client, so without a supplied tier the check
 // must still probe. Otherwise a standalone check could never see a degraded embedder.
 func TestCheckEmbedderTier_ProbesWhenNoLiveTierIsSupplied(t *testing.T) {
 	probes := 0

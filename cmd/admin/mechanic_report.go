@@ -88,7 +88,7 @@ func reportMechanicDomains(ctx context.Context, deps mechanic.Deps) (bool, error
 		printMechanicAction(mechanicRepairAction{
 			Name:   d.Domain,
 			Status: mechanicStatusNeedsManualAction,
-			Detail: fmt.Sprintf("%d proposal(s): run `kopos mechanic repair` to apply", len(d.Proposed)),
+			Detail: fmt.Sprintf("%d proposal(s): run `roboticus mechanic repair` to apply", len(d.Proposed)),
 		})
 		for _, a := range d.Proposed {
 			printMechanicProposal(a)
@@ -258,7 +258,7 @@ func renderMechanicApplyResult(result mechanic.ApplyResult) {
 		printMechanicAction(mechanicRepairAction{
 			Name:   mechanicDomainMaintenance,
 			Status: mechanicStatusNeedsManualAction,
-			Detail: fmt.Sprintf("%d applied, %d failed; re-run `kopos mechanic repair` to retry the failures",
+			Detail: fmt.Sprintf("%d applied, %d failed; re-run `roboticus mechanic repair` to retry the failures",
 				result.AppliedCount, result.FailedCount),
 		})
 	}

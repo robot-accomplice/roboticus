@@ -257,7 +257,7 @@ func (s *listenStreamSpeaker) playChunk(idx int, res *voice.SynthesisResult) err
 	if ext == "" {
 		ext = "wav"
 	}
-	tmp, err := os.CreateTemp("", "kopos-tts-*."+ext)
+	tmp, err := os.CreateTemp("", "roboticus-tts-*."+ext)
 	if err != nil {
 		return err
 	}

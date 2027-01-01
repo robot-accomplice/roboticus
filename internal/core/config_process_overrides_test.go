@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// KOP-437: the daemon boots with env and flag overrides (KOPOS_API_KEY, --port, --bind),
+// KOP-437: the daemon boots with env and flag overrides (ROBOTICUS_API_KEY, --port, --bind),
 // but every hot reload re-parsed the file alone, so the first file edit silently dropped
 // them: the API key fell back to the file value (or to none) while the operator still
 // believed the env key applied. Overrides are process facts, so they must hold on every
@@ -14,7 +14,7 @@ import (
 func TestParseFileForLifecycle_ReappliesProcessOverrides(t *testing.T) {
 	t.Cleanup(func() { SetProcessConfigOverrides(nil) })
 
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	writeOverrideTestConfig(t, path, `
 [server]
 port = 7000
@@ -57,7 +57,7 @@ tier = "local"
 func TestLoadConfigFromFile_DoesNotApplyProcessOverrides(t *testing.T) {
 	t.Cleanup(func() { SetProcessConfigOverrides(nil) })
 
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	writeOverrideTestConfig(t, path, "[server]\nport = 7000\n")
 	SetProcessConfigOverrides(map[string]string{"server.port": "9999"})
 
@@ -75,7 +75,7 @@ func TestLoadConfigFromFile_DoesNotApplyProcessOverrides(t *testing.T) {
 func TestParseFileForLifecycle_RejectsUnparsableOverride(t *testing.T) {
 	t.Cleanup(func() { SetProcessConfigOverrides(nil) })
 
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	writeOverrideTestConfig(t, path, "[server]\nport = 7000\n")
 	SetProcessConfigOverrides(map[string]string{"server.port": "not-a-port"})
 

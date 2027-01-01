@@ -26,7 +26,7 @@ var testStoreTemplate = struct {
 func TempStore(t *testing.T) *db.Store {
 	t.Helper()
 
-	dir, err := os.MkdirTemp("", "kopos-test-store-*")
+	dir, err := os.MkdirTemp("", "roboticus-test-store-*")
 	if err != nil {
 		t.Fatalf("failed to create test store dir: %v", err)
 	}
@@ -90,7 +90,7 @@ func copyTempStoreTemplate(dst string) error {
 
 func tempStoreTemplatePath() (string, error) {
 	testStoreTemplate.Do(func() {
-		dir, err := os.MkdirTemp("", "kopos-test-store-template-*")
+		dir, err := os.MkdirTemp("", "roboticus-test-store-template-*")
 		if err != nil {
 			testStoreTemplate.err = err
 			return

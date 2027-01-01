@@ -24,7 +24,7 @@ const embedderLeasePollInterval = 500 * time.Millisecond
 
 // EmbedderLease is a validated bundled embedder sidecar that a caller may use until Release.
 type EmbedderLease struct {
-	// Port is where the sidecar listens (KOPOS_EMBEDDER_PORT, else the default sidecar port).
+	// Port is where the sidecar listens (ROBOTICUS_EMBEDDER_PORT, else the default sidecar port).
 	Port int
 	// Reused is true when the sidecar was already live (a running daemon's, or another caller's)
 	// and this lease only borrows it.
