@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"kopos/internal/vecmath"
+	"roboticus/internal/vecmath"
 )
 
 // WHY THIS EXISTS. The pack answers questions about the product, but the only consumer was the

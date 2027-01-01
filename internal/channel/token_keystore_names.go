@@ -1,6 +1,6 @@
 package channel
 
-import "kopos/internal/core"
+import "roboticus/internal/core"
 
 // Default keystore entry names a channel's runtime token is resolved from. The daemon
 // resolves channel tokens via resolveChannelToken("", <name>, keystore) using these

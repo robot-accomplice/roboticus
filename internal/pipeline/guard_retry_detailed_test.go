@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/retrypolicy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/retrypolicy"
 )
 
 type contextualRetryGuard struct{}

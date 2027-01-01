@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/botcmd"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/version"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/botcmd"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/version"
+	"roboticus/internal/testutil"
 )
 
 // TestCmdStatus_TellsTheTruth pins the reworked /status truth-telling: the

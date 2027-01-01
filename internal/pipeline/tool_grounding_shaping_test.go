@@ -1,10 +1,10 @@
 package pipeline
 
 import (
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/perception"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turnpolicy"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/perception"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turnpolicy"
 	"strings"
 	"testing"
 )

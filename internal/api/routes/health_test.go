@@ -9,9 +9,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/testutil"
 )
 
 func TestWriteError_ClientError(t *testing.T) {

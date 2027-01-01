@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/themestate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/themestate"
 )
 
 func writeFixtureApp(t *testing.T, dir string) {

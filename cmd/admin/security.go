@@ -2,15 +2,15 @@ package admin
 
 import (
 	"fmt"
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
-	"kopos/internal/keystore"
-	"kopos/internal/securityaudit"
+	"roboticus/internal/keystore"
+	"roboticus/internal/securityaudit"
 )
 
 var securityCmd = &cobra.Command{

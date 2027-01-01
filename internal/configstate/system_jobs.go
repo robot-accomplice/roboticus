@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // SystemJob describes one of the daemon's own config-driven recurring loops, as

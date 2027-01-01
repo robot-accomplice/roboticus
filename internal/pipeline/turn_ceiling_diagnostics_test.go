@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
 )
 
 // ceilingDiagnostics drives the guard-outcome diagnostics for a turn that stopped at the ceiling and

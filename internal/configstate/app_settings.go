@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"kopos/internal/db"
-	"kopos/internal/keystore"
+	"roboticus/internal/db"
+	"roboticus/internal/keystore"
 )
 
 // AppSettingPrefix namespaces app-declared settings in runtime_settings (and in the keystore) so

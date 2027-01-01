@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turnpolicy"
-	"kopos/internal/testutil"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turnpolicy"
+	"roboticus/internal/testutil"
 )
 
 // TestStageMemoryRetrieval_ActiveFallbackOnlyWhenRetrieveEmpty proves the RCA #1

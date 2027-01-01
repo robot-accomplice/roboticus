@@ -11,11 +11,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/channels"
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/channelstate"
-	"kopos/internal/core"
-	"kopos/internal/keystore"
+	"roboticus/cmd/channels"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/channelstate"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
 )
 
 var setupPersonalityCheck bool

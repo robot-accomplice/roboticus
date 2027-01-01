@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 // TestSchemaCheck_ModelStateMirrorsLLMSource is the DB-CHECK<->Go-enum coherency

@@ -2,7 +2,7 @@ package skills
 
 import (
 	"context"
-	"kopos/internal/vecmath"
+	"roboticus/internal/vecmath"
 	"strings"
 )
 

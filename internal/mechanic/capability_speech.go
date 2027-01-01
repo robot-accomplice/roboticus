@@ -19,7 +19,7 @@ import (
 	"context"
 	"fmt"
 
-	"kopos/internal/voice"
+	"roboticus/internal/voice"
 )
 
 // buildMacOSSpeechStatus is the seam over the real helper status probe. The real probe needs macOS,

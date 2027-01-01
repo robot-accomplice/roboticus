@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 func TestPolicyIngestTool_IngestsWithExplicitProvenance(t *testing.T) {

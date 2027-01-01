@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // GGUFSpec pins a single GGUF model file to an immutable HuggingFace revision

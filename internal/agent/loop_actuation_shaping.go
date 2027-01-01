@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
-	"kopos/internal/agent/littlelamb"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/littlelamb"
+	"roboticus/internal/llm"
 )
 
 // enforceGroundedActuationRef makes a browser actuation on a web turn act on a REAL ref (2B of ref-space

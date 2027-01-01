@@ -4,8 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
 )
 
 func TestConfigFromCore_UsesSharedKeystoreSecrets(t *testing.T) {

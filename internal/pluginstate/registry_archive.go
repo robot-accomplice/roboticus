@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"kopos/internal/pkgfetch"
+	"roboticus/internal/pkgfetch"
 )
 
 // fetchPluginSource downloads and extracts a plugin source archive and returns the

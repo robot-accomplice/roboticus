@@ -21,12 +21,12 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/daemon"
-	"kopos/internal/keystore"
-	"kopos/internal/productknowledge"
-	"kopos/internal/selfknowledge"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
+	"roboticus/internal/keystore"
+	"roboticus/internal/productknowledge"
+	"roboticus/internal/selfknowledge"
 )
 
 var (

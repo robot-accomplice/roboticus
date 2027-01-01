@@ -6,7 +6,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 func (w *CronWorker) acquireLease(ctx context.Context, jobID string) bool {

@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // DomainToolBloat is the stable name of the tool-surface-bloat self-healing domain.

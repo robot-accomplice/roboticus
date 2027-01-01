@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestContextBuilder_ForceNoReasoningOverridesTaskIntent(t *testing.T) {

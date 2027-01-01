@@ -9,7 +9,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // The advisory must NAME the offending keys, not merely report that some exist.

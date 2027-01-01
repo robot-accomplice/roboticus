@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 func TestClassifyTurn_ToolUse(t *testing.T) {

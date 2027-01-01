@@ -9,7 +9,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // unknownCallerStackInterval bounds how often a terminal inference failure from

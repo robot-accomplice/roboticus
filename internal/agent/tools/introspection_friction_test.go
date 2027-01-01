@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 func TestGetFrictionReportTool_EmptyAndFormattedReport(t *testing.T) {

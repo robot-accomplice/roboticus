@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // The Rule-14 counterpart to termination: when a same-route no-progress streak was

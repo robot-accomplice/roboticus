@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 func ReadCosts(ctx context.Context, store *db.Store, limit int) (map[string]any, error) {

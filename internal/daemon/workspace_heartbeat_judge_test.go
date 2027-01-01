@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 // The maintenance heartbeat must never call the model to judge workspace files. On the local

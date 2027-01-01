@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/browser"
+	"roboticus/internal/browser"
 )
 
 // browser_type resolves the operator's real password from the keystore and types it into

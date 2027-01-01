@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent"
-	"kopos/internal/core"
-	"kopos/internal/pipeline/trace"
+	"roboticus/internal/agent"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/trace"
 )
 
 // frameworkSafetyInjectionPayload is the proven exploit: untrusted input that

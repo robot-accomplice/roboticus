@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 // initConfig is the only point in the process that knows BOTH the instance root and the

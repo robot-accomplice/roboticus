@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 )
 
 // BackendBundledWhisper is THE declaration of the bundled whisper sidecar's friendly process

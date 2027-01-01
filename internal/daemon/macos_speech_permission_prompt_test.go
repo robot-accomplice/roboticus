@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/voice"
+	"roboticus/internal/core"
+	"roboticus/internal/voice"
 )
 
 // TestShouldWarnMacOSSpeechPermission encodes WHY the pre-authorization notice fires: exactly once,

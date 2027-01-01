@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/internal/configstate"
+	"roboticus/internal/configstate"
 )
 
 // Feature states as the features command prints them.

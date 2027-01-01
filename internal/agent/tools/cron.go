@@ -9,9 +9,9 @@ import (
 	"time"
 	"unicode"
 
-	"kopos/internal/cronstate"
-	"kopos/internal/db"
-	scheduler "kopos/internal/schedule"
+	"roboticus/internal/cronstate"
+	"roboticus/internal/db"
+	scheduler "roboticus/internal/schedule"
 )
 
 // cronToolOneShotAliases are schedule values that mean "run once" rather than a

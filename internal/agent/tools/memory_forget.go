@@ -9,8 +9,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 const toolNameForgetMemory = "forget_memory"

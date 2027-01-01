@@ -4,10 +4,10 @@
 package turnpolicy
 
 import (
-	"kopos/internal/pipeline/artifacts"
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/perception"
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/pipeline/artifacts"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/perception"
+	"roboticus/internal/pipeline/turntext"
 	"strings"
 )
 

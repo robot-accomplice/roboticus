@@ -2,7 +2,7 @@ package agent
 
 import "testing"
 
-import "kopos/internal/llm"
+import "roboticus/internal/llm"
 
 // The grounding block is built once per turn and carries "## Selected Tools", so it sits in front
 // of the turn's user message on EVERY call: the model reads the tools before the task, and a fixed

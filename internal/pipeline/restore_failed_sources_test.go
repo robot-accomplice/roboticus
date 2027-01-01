@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/pipeline/directturn"
-	"kopos/internal/testutil"
+	"roboticus/internal/pipeline/directturn"
+	"roboticus/internal/testutil"
 )
 
 // A web source that returned a permanent failure (e.g. HTTP 404, which the fetch

@@ -4,12 +4,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/agent"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/mailruntime"
+	"roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/mailruntime"
 )
 
 // WHY: the persona tool surface (KOP-419) is a FIXED list of tool names held in

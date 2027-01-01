@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestProvidersFromConfig_DisabledProvidersAreAuthoritative pins F12: a provider

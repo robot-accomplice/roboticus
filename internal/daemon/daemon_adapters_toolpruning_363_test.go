@@ -4,14 +4,14 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/agent"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/perception"
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/pipeline/turnpolicy"
-	"kopos/internal/session"
+	"roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/perception"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/turnpolicy"
+	"roboticus/internal/session"
 )
 
 // #363: Test the FINAL tool list after the pruner (not just ToolAllowedForPolicy).

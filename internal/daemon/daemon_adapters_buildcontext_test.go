@@ -3,11 +3,11 @@ package daemon
 
 import (
 	"context"
-	"kopos/internal/agent"
-	"kopos/internal/agent/tools"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/turnpolicy"
-	"kopos/internal/session"
+	"roboticus/internal/agent"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/turnpolicy"
+	"roboticus/internal/session"
 	"strings"
 	"testing"
 	"time"

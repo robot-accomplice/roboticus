@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 func TestLoop_Run_SimpleResponse(t *testing.T) {

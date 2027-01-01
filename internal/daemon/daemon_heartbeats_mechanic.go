@@ -9,8 +9,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/mechanic"
+	"roboticus/internal/core"
+	"roboticus/internal/mechanic"
 )
 
 // reportConfigRepairsAvailable runs the single-source config-repair detector

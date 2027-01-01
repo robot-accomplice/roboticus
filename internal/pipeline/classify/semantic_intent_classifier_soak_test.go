@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // Held-out, lexically-distinct-from-exemplars prompts per gating category, plus

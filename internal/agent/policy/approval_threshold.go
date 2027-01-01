@@ -3,8 +3,8 @@
 package policy
 
 import (
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 )
 
 // The rule names ClassifyCall returns when a threshold gate decides. The approval row and the

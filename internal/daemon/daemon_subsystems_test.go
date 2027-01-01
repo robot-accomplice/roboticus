@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/agency"
-	"kopos/internal/api"
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/pipeline"
-	"kopos/internal/schedule"
-	"kopos/internal/testutil"
+	"roboticus/internal/agency"
+	"roboticus/internal/api"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/schedule"
+	"roboticus/internal/testutil"
 )
 
 type agencySubsystemFakeProvider struct {

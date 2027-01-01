@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/textutil"
+	"roboticus/internal/core"
+	"roboticus/internal/textutil"
 )
 
 const (

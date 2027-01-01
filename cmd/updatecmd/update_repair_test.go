@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 func TestRunInstallCleanup_ReconcilesUpdaterState(t *testing.T) {

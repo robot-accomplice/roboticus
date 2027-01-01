@@ -34,8 +34,8 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/db"
-	"kopos/internal/vecmath"
+	"roboticus/internal/db"
+	"roboticus/internal/vecmath"
 )
 
 const (

@@ -9,9 +9,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
+	"roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 )
 
 // Persona surface sources, recorded at boot so a trace shows which rule chose the tools.

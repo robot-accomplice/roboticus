@@ -3,9 +3,9 @@ package daemon
 import (
 	"testing"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 // The policy lets a bash command use shell syntax only when the sandbox confines bash. The daemon

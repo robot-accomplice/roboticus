@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/agent/policy"
+	"roboticus/internal/agent/policy"
 )
 
 // turnRefusal records one tool call that the framework refused in this turn and the sentence that

@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"kopos/internal/hfcatalog"
+	"roboticus/internal/hfcatalog"
 )
 
 // huggingFace is the Source backed by the public HuggingFace model index. It is a

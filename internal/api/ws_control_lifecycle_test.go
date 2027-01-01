@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/cronstate"
-	"kopos/internal/pipeline"
-	"kopos/internal/wallet/wallettest"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/cronstate"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/wallet/wallettest"
+	"roboticus/internal/testutil"
 )
 
 func TestWebSocketControl_SessionLifecycleUsesSharedProducers(t *testing.T) {

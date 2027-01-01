@@ -10,9 +10,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/ledgervocab"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/ledgervocab"
+	"roboticus/internal/llm"
 )
 
 func singleInspectionRoot(session *Session) string {

@@ -7,9 +7,9 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/ledgervocab"
-	"kopos/internal/llm"
-	"kopos/internal/redact"
+	"roboticus/internal/ledgervocab"
+	"roboticus/internal/llm"
+	"roboticus/internal/redact"
 )
 
 // AddAssistantMessage appends an assistant message with optional tool calls.

@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // Decisions recorded in skill_cli_grant_events.decision. Centralized so the read side and the write

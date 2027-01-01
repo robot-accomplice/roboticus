@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 func TestDefaultServerConfig(t *testing.T) {

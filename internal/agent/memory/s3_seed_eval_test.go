@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 const s3ExpertPackV1YAML = `

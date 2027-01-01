@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/voice"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/voice"
 )
 
 func TestUserVisibleFailureMessage_GuardExhaustedIsPlainAndSanitized(t *testing.T) {

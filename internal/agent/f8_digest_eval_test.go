@@ -27,9 +27,9 @@ import (
 	"github.com/rs/zerolog/log"
 	_ "modernc.org/sqlite"
 
-	"kopos/internal/compaction"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/compaction"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 const (

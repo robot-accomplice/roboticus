@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/keystore"
+	"roboticus/internal/keystore"
 )
 
 // The operator must SEE that the boot rewrote every secret, and where the original is. The

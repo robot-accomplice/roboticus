@@ -6,12 +6,12 @@ import (
 	"os"
 	"os/exec"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 	"strconv"
 
 	"github.com/spf13/cobra"
 
-	hostsampler "kopos/internal/hostresources/sampler"
+	hostsampler "roboticus/internal/hostresources/sampler"
 )
 
 // whichllmArgs builds the uvx argument vector for a whichllm run budgeted to budgetGB, appending

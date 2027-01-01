@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // Recorded 2026-12-05 on the local instance: the mechanic workspace judge sent a 6-second

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/pipeline"
+	"roboticus/internal/pipeline"
 )
 
 const reviewDecidedByDashboard = "operator_dashboard"

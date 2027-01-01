@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 var initCmd = &cobra.Command{

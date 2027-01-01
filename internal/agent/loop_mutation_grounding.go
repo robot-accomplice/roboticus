@@ -3,7 +3,7 @@ package agent
 
 import (
 	"encoding/json"
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 	"slices"
 	"strings"
 	"unicode"

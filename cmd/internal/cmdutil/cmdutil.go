@@ -16,8 +16,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
-	"kopos/internal/core"
-	buildversion "kopos/internal/version"
+	"roboticus/internal/core"
+	buildversion "roboticus/internal/version"
 )
 
 // CLITheme resolves the shared human-facing CLI theme from global flags/env.

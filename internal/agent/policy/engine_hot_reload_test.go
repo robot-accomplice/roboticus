@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestEngine_SetAllowedPaths_LiveUpdateAndRollback(t *testing.T) {

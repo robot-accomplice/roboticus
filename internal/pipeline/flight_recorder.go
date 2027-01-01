@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/pipeline/turntext"
 )
 
 const maxStepFieldLen = 500

@@ -4,7 +4,7 @@ package tasksynth
 import (
 	"testing"
 
-	"kopos/internal/pipeline/classify"
+	"roboticus/internal/pipeline/classify"
 )
 
 func TestSynthesizeTaskState_InspectionBackedReportAuthoringIsTaskNotCreative(t *testing.T) {

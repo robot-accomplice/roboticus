@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
+	"roboticus/cmd/internal/testhelp"
 
 	toml "github.com/pelletier/go-toml/v2"
 )

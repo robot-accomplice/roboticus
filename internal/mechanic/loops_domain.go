@@ -31,8 +31,8 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // DomainLoops is the stable domain name.

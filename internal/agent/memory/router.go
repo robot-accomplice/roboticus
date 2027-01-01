@@ -18,7 +18,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // RetrievalTarget specifies a single memory tier to query with a specific mode.

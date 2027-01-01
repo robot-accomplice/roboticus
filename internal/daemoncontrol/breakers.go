@@ -12,7 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"kopos/internal/api"
+	"roboticus/internal/api"
 )
 
 const (

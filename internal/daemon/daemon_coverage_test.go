@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestNew_FullBootstrap(t *testing.T) {

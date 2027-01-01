@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // Golden parity gate for collapsing the agent-layer text fallback onto llm.ParseToolCallsFromText.

@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/pipeline/pathroots"
+	"roboticus/internal/pipeline/pathroots"
 )
 
 // A per-turn workspace exists so that one turn's files cannot reach the next turn. The

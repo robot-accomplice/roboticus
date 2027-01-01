@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // sidecarSelectionConfig is one config differing ONLY in whisper_sidecar_enable, so a

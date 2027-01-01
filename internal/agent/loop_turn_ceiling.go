@@ -9,8 +9,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // UserInformer delivers a proactive in-flight message to whoever is driving the turn. It is the

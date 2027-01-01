@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/browserruntime"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/browserruntime"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 
 	"github.com/rs/zerolog/log"
 )

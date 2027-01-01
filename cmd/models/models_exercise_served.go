@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"io"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // verifyExerciseServedModels refuses the run before any row is written when a local server is not

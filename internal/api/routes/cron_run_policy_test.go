@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 // The EA creates its briefing and inbox-check jobs through this API. If the handler dropped the

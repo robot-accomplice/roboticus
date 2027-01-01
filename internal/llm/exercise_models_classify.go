@@ -6,9 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"kopos/internal/core"
-	"kopos/internal/ledgervocab"
-	"kopos/internal/modelstate"
+	"roboticus/internal/core"
+	"roboticus/internal/ledgervocab"
+	"roboticus/internal/modelstate"
 	"strings"
 	"time"
 )

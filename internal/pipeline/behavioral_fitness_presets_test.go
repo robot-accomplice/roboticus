@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/inflight"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/testutil"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/inflight"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/testutil"
 )
 
 func TestFitness_CronPresetSkipsDedupAndShortcuts(t *testing.T) {

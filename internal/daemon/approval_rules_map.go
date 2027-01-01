@@ -3,8 +3,8 @@
 package daemon
 
 import (
-	"kopos/internal/agent/policy"
-	"kopos/internal/core"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/core"
 )
 
 // approvalsConfig copies the operator's [approvals] section from the config type to the policy type.

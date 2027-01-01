@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/agent/tools"
+	"roboticus/internal/agent/tools"
 )
 
 // The policy and the tool sandbox must agree about the workspace.

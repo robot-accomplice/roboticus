@@ -1,6 +1,6 @@
 package policy
 
-import "kopos/internal/approvalstate"
+import "roboticus/internal/approvalstate"
 
 // RestorePendingApproval puts one durable row back into the in-memory projection.
 //

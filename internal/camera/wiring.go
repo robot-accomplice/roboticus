@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // EmbeddedContentPart returns the capture's canonical camera_frame ContentPart with

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // loydLikeCfg mirrors the loyd host that produced the mislabelled rows: a local openai-format

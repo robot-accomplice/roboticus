@@ -3,8 +3,8 @@ package routes
 import (
 	"net/http"
 
-	"kopos/internal/db"
-	"kopos/internal/statsview"
+	"roboticus/internal/db"
+	"roboticus/internal/statsview"
 )
 
 // GetThrottleStats returns abuse event statistics for the throttle dashboard.

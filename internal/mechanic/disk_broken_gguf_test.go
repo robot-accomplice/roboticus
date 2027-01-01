@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // buildBrokenLinkInstance lays out an embedder dir holding, side by side, the two

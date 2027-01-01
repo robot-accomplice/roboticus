@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 
 	"github.com/spf13/viper"
 )

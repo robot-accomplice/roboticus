@@ -18,8 +18,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/update"
-	"kopos/internal/testutil"
+	"roboticus/internal/update"
+	"roboticus/internal/testutil"
 )
 
 func TestBinaryName(t *testing.T) {

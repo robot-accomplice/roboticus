@@ -3,8 +3,8 @@ package pipeline
 import (
 	"context"
 
-	"kopos/internal/db"
-	"kopos/internal/pipeline/modelshift"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/modelshift"
 )
 
 // annotateModelShiftNotice puts the model-switch notice of this turn on the outcome. The detection

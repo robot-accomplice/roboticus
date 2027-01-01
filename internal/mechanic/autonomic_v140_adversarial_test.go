@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/hostresources"
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/hostresources"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 // This file is an ADVERSARIAL point-test suite for the v1.4.0 mechanic-autonomic ACT guard:

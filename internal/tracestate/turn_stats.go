@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 const (

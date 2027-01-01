@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/voice"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/voice"
 )
 
 // FailurePresentationInput carries the diagnostic facts available when a

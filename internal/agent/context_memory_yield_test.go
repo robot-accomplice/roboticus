@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // The recorded failure (loyd turn 7b02a385, 2026-11-26): an EA read-only inbox check on the

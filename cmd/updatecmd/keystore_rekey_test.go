@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/testutil"
 )
 
 func TestKeystoreRekeyCmd_RekeysFile(t *testing.T) {

@@ -1,8 +1,8 @@
 package cmd
 
 import (
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 	"os"
 	"path/filepath"
 	"strings"

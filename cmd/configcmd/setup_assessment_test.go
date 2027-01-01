@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/hardware"
-	"kopos/internal/llm"
+	"roboticus/internal/hardware"
+	"roboticus/internal/llm"
 )
 
 // When the hardware supports a model larger than the floor, the bootstrap prompt asks three

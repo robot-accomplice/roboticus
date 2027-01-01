@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/turndiag"
 )
 
 // Fix 5 (loyd, 2026-11-18). A 132 s model call (4,359 in, 18 out) ran in the

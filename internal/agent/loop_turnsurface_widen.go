@@ -5,7 +5,7 @@ package agent
 import (
 	"strings"
 
-	agenttools "kopos/internal/agent/tools"
+	agenttools "roboticus/internal/agent/tools"
 )
 
 // surfaceIsFrozen reports whether the pipeline installed a FROZEN persona surface this turn.

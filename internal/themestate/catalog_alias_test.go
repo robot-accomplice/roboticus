@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 // catalogThemes is a package-level template that must survive being installed.

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ATTACK 2 — Model-remove must FAIL LOUD when asked to remove the sole primary with no fallback:

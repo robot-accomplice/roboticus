@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 	"slices"
 	"strings"
 	"sync"
@@ -12,11 +12,11 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent/littlelamb"
-	"kopos/internal/agent/policy"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/littlelamb"
+	"roboticus/internal/agent/policy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 // recentCall tracks a tool invocation for loop detection.

@@ -6,14 +6,14 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/pipeline/botcmd"
-	"kopos/internal/pipeline/inflight"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/proc"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/botcmd"
+	"roboticus/internal/pipeline/inflight"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/proc"
+	"roboticus/internal/testutil"
 )
 
 // A bot command is an ANSWERED TURN and must leave the same record behind as any other.

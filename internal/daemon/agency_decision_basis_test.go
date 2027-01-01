@@ -3,8 +3,8 @@ package daemon
 import (
 	"testing"
 
-	"kopos/internal/agency"
-	"kopos/internal/core"
+	"roboticus/internal/agency"
+	"roboticus/internal/core"
 )
 
 // D3: a write/sensitive candidate is classified, the decision is the only thing

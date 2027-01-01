@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/pipeline/turnpolicy"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/pipeline/turnpolicy"
+	"roboticus/internal/testutil"
 )
 
 func TestTerminalFailureRecommendations_CreditExhaustedUsesRouteEvidence(t *testing.T) {

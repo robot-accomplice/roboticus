@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 func seedEpisodic(t *testing.T, store *db.Store, id, classification, content string, importance int, createdAt string) {

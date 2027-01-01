@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"kopos/internal/agent/policy"
+	"roboticus/internal/agent/policy"
 )
 
 func TestWSControlApprovalsDecide(t *testing.T) {

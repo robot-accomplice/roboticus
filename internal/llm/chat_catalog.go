@@ -3,7 +3,7 @@ package llm
 import (
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // CatalogGGUFByRepoFile returns the authoritative GGUFSpec the framework SHIPS for a (repo, file)

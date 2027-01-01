@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // handleRoutingProfileSetControl writes the operator's routing profile to its one home, the

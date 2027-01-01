@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/agent"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/pipeline/turntext"
-	"kopos/internal/session"
+	"roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/turntext"
+	"roboticus/internal/session"
 )
 
 // registeredToolNames keeps the names that are still registered, in order. A

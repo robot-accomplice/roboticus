@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/events"
-	"kopos/internal/core"
+	"roboticus/internal/events"
+	"roboticus/internal/core"
 )
 
 // blockingReloader models a subsystem whose config apply takes real time --

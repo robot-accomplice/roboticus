@@ -8,13 +8,13 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/errbus"
-	"kopos/internal/llm"
-	"kopos/internal/mediaegress"
-	"kopos/internal/mediaingress"
-	"kopos/internal/pipeline"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/errbus"
+	"roboticus/internal/llm"
+	"roboticus/internal/mediaegress"
+	"roboticus/internal/mediaingress"
+	"roboticus/internal/pipeline"
 )
 
 type inboundMessageClaimer interface {

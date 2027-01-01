@@ -13,7 +13,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 
 	_ "modernc.org/sqlite"
 )

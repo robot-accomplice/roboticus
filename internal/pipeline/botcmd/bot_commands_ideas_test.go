@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/session"
+	"roboticus/internal/core"
+	"roboticus/internal/session"
 )
 
 // Only the operator answers the agent's proposals; a requester's /accept must not decide one.

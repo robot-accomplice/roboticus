@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 // TestBackgroundWorker_RootedInRuntimeContextIsCancellable pins that work submitted to the shared

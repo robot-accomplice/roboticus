@@ -10,9 +10,9 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/textutil"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/textutil"
 )
 
 // classifyTurnPrototypes are prototype texts for each turn type.

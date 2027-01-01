@@ -32,8 +32,8 @@
 package bundledsidecar
 
 import (
-	"kopos/internal/core"
-	"kopos/internal/voice"
+	"roboticus/internal/core"
+	"roboticus/internal/voice"
 )
 
 // Bundled is the enumeration. A process supervised as a bundled sidecar and absent here is caught by

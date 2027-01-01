@@ -3,8 +3,8 @@ package routes
 import (
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // Health status values. `ok` is unchanged so existing consumers keep working; `degraded` is the new

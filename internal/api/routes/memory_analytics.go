@@ -3,8 +3,8 @@ package routes
 import (
 	"net/http"
 
-	"kopos/internal/db"
-	"kopos/internal/memorystate"
+	"roboticus/internal/db"
+	"roboticus/internal/memorystate"
 )
 
 // GetMemoryAnalytics returns memory system health metrics.

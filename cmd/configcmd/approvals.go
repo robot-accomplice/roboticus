@@ -11,8 +11,8 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
 )
 
 // approvalsFlags are the parsed flags of `kopos config approvals`. set names the value flags the

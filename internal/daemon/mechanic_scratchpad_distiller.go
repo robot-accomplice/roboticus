@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/agent/memory"
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/llm"
 )
 
 // scratchpadDistillTimeout bounds one pad's extraction. A maintenance pass runs over a backlog, so

@@ -1,6 +1,6 @@
 package pipeline
 
-import "kopos/internal/pipeline/classify"
+import "roboticus/internal/pipeline/classify"
 
 // SubgoalKind types a derived subgoal so executive-state population can treat it by kind. The untyped subgoal list was the root of the pronoun-scramble
 // defect (foundation RCA CC-2): a conversational identity question captured as an executive-state

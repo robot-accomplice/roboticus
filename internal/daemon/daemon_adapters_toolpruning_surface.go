@@ -6,9 +6,9 @@
 package daemon
 
 import (
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
-	"kopos/internal/session"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
+	"roboticus/internal/session"
 )
 
 // AlwaysIncluded implements pipeline.AlwaysIncluder so the policy stage

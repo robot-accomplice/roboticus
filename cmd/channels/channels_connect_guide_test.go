@@ -11,10 +11,10 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/viper"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/testutil"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/testutil"
 )
 
 // TestChannelGuides_AllSnippetsLoadWithZeroUnknownKeysAndValidate pins KOP-386:

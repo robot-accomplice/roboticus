@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestWebSocketControl_ConfigUpdatesConcurrentWithReadersHaveNoRace(t *testing.T) {

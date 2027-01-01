@@ -5,8 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 // routingProfileResponse is the GET response, including both persisted weights

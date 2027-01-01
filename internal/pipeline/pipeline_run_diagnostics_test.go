@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/testutil"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/testutil"
 )
 
 func TestPipelineRun_PersistsTaskSynthesisDecisionFacts(t *testing.T) {

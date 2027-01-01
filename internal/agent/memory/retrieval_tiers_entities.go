@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // placeEvidenceScore ranks a place like a new contact: relationship_memory's default trust.

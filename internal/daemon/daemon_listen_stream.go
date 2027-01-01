@@ -9,9 +9,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline"
-	"kopos/internal/voice"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/voice"
 
 	"github.com/rs/zerolog/log"
 )

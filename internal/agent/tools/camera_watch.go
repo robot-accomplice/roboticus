@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/camera"
-	"kopos/internal/llm"
+	"roboticus/internal/camera"
+	"roboticus/internal/llm"
 )
 
 // StartVisualWatchTool starts a consent-gated local camera watch (for example,

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent/memory"
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // An executive assistant's `principal` scope is a hard privacy boundary. recall_memory and the

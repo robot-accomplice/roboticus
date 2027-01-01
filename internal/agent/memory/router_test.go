@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestRouter_MemoryQueryIntent(t *testing.T) {

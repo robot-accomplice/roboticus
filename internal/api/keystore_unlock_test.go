@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/api/routes"
-	"kopos/internal/keystore"
+	"roboticus/internal/api/routes"
+	"roboticus/internal/keystore"
 )
 
 // The dashboard's "Unlock keystore" button trusts this answer. When the keystore failed to open at

@@ -9,8 +9,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/db"
-	"kopos/internal/keystore"
+	"roboticus/internal/db"
+	"roboticus/internal/keystore"
 )
 
 func deviceKeystoreOrNil(ks *keystore.Keystore) db.DeviceKeystore {

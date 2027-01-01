@@ -3,11 +3,11 @@ package turnpolicy
 import (
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/perception"
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/perception"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/turntext"
 )
 
 func TestExtractInspectionPathCandidates_SlashNotPath_342(t *testing.T) {

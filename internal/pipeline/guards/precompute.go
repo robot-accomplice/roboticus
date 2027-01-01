@@ -3,7 +3,7 @@ package guards
 import (
 	"context"
 
-	"kopos/internal/pipeline/classify"
+	"roboticus/internal/pipeline/classify"
 )
 
 // precomputeGuardScores runs lightweight pre-computation before the guard chain,

@@ -3,9 +3,9 @@ package agent
 import (
 	"context"
 	"fmt"
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/sessionstate"
-	"kopos/internal/textutil"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/sessionstate"
+	"roboticus/internal/textutil"
 
 	"github.com/spf13/cobra"
 )

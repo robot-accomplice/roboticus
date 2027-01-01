@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestSchemaCheck_ChannelMinimumMirrorsCoreSource is the DB-CHECK<->Go-enum

@@ -45,8 +45,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/proc"
+	"roboticus/internal/core"
+	"roboticus/internal/proc"
 )
 
 // DefaultPIDFileName is the basename used when DaemonConfig.PIDFile is

@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // TestLoop_PolicyDenialRunsBeforeTheApprovalGate pins the dispatch order (KOP-425): the policy

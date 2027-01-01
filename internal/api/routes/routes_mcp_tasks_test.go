@@ -12,9 +12,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 func TestGetRoutingDataset(t *testing.T) {

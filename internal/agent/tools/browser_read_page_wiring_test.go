@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/browser"
+	"roboticus/internal/browser"
 )
 
 // stubReadPageActuator returns a captured real read_page envelope. It exists so the tool's Execute

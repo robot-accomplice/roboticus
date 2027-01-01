@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // seedServiceRequestWithStatus inserts a paid-service request in a chosen state, quoted at 10 USDC

@@ -23,10 +23,10 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/configstate"
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/netguard"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/netguard"
 )
 
 // Level mirrors the audit row severity. Only Warn findings count as issues.

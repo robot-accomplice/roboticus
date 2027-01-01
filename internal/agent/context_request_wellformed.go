@@ -6,7 +6,7 @@
 // assembly rather than participating in it.
 package agent
 
-import "kopos/internal/llm"
+import "roboticus/internal/llm"
 
 // dropOrphanedToolCalls enforces the tool-call/result pairing contract on an assembled request: a
 // tool_call with no result, or a result with no call, is removed before the request is sent.

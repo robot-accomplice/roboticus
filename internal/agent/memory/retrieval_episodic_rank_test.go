@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // WHY. Live trace 2026-12-09: every recent keyword hit scored 1.00 (decay plus a flat boost,

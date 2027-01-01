@@ -8,7 +8,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // KOP-391: an operator could set the approval gates only by hand-editing kopos.toml, and nothing

@@ -3,8 +3,8 @@ package voice
 import (
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // A live instance (2026-12-08) failed every voice note with "voice transcribe 401: You didn't

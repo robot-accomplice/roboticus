@@ -31,10 +31,10 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/browser"
-	"kopos/internal/browserruntime"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/browser"
+	"roboticus/internal/browserruntime"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 func (d diskDomain) Name() string   { return DomainDisk }

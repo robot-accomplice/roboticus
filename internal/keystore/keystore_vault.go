@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"kopos/internal/core"
+	"roboticus/internal/core"
 	"os"
 	"strings"
 	"testing"

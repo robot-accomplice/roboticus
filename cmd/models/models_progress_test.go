@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/llm"
-	"kopos/internal/modelbench"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/llm"
+	"roboticus/internal/modelbench"
 )
 
 func TestWrapExerciseField(t *testing.T) {

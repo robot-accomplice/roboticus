@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/testutil"
 )
 
 func TestAgentStatus(t *testing.T) {

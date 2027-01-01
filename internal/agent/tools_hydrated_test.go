@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // Rule 14 (future-me ABORT finding): a request_tools hydration must leave a recorded

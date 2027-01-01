@@ -4,11 +4,11 @@ import (
 	"context"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/pipeline/turnpolicy"
-	"kopos/internal/session"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/turnpolicy"
+	"roboticus/internal/session"
 )
 
 // slackRankedPruner stands in for the embedder-backed pruner: it returns the

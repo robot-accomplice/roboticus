@@ -10,7 +10,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestLLMCallerContextTag pins the caller-tag round-trip used for inference RCA

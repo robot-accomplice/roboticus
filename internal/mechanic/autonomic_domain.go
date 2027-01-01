@@ -8,10 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/hostresources"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/hostresources"
+	"roboticus/internal/llm"
 )
 
 // DomainAutonomic is the stable name of the diagnostics-driven self-healing domain.

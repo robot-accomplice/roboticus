@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestReflectAndFinalizeContent_RejectBadRepliesAndRetry(t *testing.T) {

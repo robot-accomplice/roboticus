@@ -10,7 +10,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"kopos/internal/api"
+	"roboticus/internal/api"
 )
 
 // TestClientRunReset pins the daemon-routed reset round-trip: the client sends a

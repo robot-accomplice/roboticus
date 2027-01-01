@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent/policy"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/mail"
-	sessionpkg "kopos/internal/session"
+	"roboticus/internal/agent/policy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/mail"
+	sessionpkg "roboticus/internal/session"
 )
 
 // The turn-taint gate (KOP-311 items 3 and 4). The attack it closes: a mail asks, politely and

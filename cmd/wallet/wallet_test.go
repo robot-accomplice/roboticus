@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/db"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/db"
 )
 
 func TestWalletCmd_DoesNotUseWalletAPILoopback(t *testing.T) {

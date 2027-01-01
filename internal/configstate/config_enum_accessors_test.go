@@ -3,7 +3,7 @@ package configstate
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestPermittedValuesFor_KnownEnumField(t *testing.T) {

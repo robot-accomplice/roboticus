@@ -4,13 +4,13 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/agent/policy"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/pathargs"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent/policy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pathargs"
+	"roboticus/internal/testutil"
 )
 
 // TestEnforceToolPolicy_WritesTheDenialToTheAuditTrail pins that a denied tool call leaves a

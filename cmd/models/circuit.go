@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 )
 
 var circuitCmd = &cobra.Command{

@@ -39,7 +39,7 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/events"
+	"roboticus/internal/events"
 )
 
 // ConfigParser owns the read→parse→validate→normalize pipeline for configuration

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"sort"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // Composite-score weights for the recommender. Named because they are the

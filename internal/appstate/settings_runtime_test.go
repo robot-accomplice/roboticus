@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/configstate"
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 const settingsManifest = `[package]

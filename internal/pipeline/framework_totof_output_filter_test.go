@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/session"
+	"roboticus/internal/session"
 )
 
 // The weak local model echoes the TOTOF continuation artifact

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // reclamationProbeAge is far outside every retention window, so a surviving probe row means the

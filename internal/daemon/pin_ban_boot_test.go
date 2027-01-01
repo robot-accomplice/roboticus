@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // A pinned-and-banned model must be ANNOUNCED at boot, carrying the operator's

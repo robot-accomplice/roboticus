@@ -5,8 +5,8 @@ package models
 import (
 	"encoding/json"
 	"fmt"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 	"os"
 	"slices"
 	"strings"

@@ -11,11 +11,11 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/appstate"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/plugin"
-	"kopos/internal/themestate"
+	"roboticus/internal/appstate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/plugin"
+	"roboticus/internal/themestate"
 )
 
 const (

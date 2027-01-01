@@ -3,8 +3,8 @@ package policy
 import (
 	"testing"
 
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 )
 
 // KOP-433. The operator is never denied a tool for its risk class: a RiskForbidden tool is the

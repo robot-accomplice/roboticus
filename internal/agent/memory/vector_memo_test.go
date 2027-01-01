@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // WHY. The tiers of one retrieval call run in parallel and all ask for the nearest rows of the

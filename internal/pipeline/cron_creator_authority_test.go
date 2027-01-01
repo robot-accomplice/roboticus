@@ -4,12 +4,12 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/agent/policy"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent/policy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/testutil"
 )
 
 // resolveCronRunClaim runs the authority stage exactly as a cron run does: PresetCron, no channel

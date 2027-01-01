@@ -4,7 +4,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 	"os"
 	"strings"
 	"testing"

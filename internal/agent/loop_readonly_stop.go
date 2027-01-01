@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/ledgervocab"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/ledgervocab"
+	"roboticus/internal/llm"
 )
 
 // isToolDiscoveryCall reports whether toolName is a lightweight tool-discovery

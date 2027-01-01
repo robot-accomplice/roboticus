@@ -3,8 +3,8 @@ package policy
 import (
 	"testing"
 
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 )
 
 // --- #65: SecurityClaim in ToolCallRequest ---

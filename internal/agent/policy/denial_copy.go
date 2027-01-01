@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // FormatDeniedToolResult builds the tool-result string shown to the model after

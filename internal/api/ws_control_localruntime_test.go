@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/catalog"
-	"kopos/internal/llm"
+	"roboticus/internal/catalog"
+	"roboticus/internal/llm"
 )
 
 // The happy-path write (core.SetLocalChatHostModel) is covered by

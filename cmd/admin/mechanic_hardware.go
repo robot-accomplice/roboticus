@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/daemon"
-	"kopos/internal/hardware"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
+	"roboticus/internal/hardware"
+	"roboticus/internal/llm"
 )
 
 // gpuBinaryRepairTimeout bounds the on-demand GPU binary fetch+extract during a

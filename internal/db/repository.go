@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // Querier is the minimal interface for database read/write operations.

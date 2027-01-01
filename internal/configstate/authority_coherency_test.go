@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestKnownEnums_AuthorityFieldsMatchCoreSource is the coherency guard for the

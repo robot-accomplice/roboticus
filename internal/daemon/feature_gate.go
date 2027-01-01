@@ -5,9 +5,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/appstate"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/appstate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // activeFeatureGate builds the required-settings gate from the active profile's kept app manifest.

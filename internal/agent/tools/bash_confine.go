@@ -8,7 +8,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/security"
+	"roboticus/internal/security"
 )
 
 // bashTmpDirName is the private TMPDIR inside the workspace. A confined command cannot write the

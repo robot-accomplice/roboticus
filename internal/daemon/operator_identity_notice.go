@@ -6,8 +6,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/operator"
-	"kopos/internal/securityaudit"
+	"roboticus/internal/operator"
+	"roboticus/internal/securityaudit"
 )
 
 // maybeNoticeOperatorIdentity emits a startup warning when external messaging channels

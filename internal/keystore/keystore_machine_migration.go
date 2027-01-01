@@ -3,7 +3,7 @@ package keystore
 
 import (
 	"errors"
-	"kopos/internal/core"
+	"roboticus/internal/core"
 	"os"
 	"strings"
 

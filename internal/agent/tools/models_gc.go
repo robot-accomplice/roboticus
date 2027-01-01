@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // GCModelsTool lets the agent list or reclaim orphaned GGUF model weights in

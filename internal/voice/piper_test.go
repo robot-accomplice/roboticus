@@ -2,7 +2,7 @@ package voice
 
 import (
 	"errors"
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 	"os"
 	"path/filepath"
 	"strings"

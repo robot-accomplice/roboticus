@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
+	"roboticus/cmd/internal/testhelp"
 )
 
 func TestLogsCmd_ReadsConfiguredLogDir(t *testing.T) {

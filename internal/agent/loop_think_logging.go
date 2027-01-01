@@ -10,8 +10,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/llm"
-	"kopos/internal/textutil"
+	"roboticus/internal/llm"
+	"roboticus/internal/textutil"
 )
 
 // logThinkRequest emits the turn-by-turn send-side instrumentation.

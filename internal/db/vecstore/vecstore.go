@@ -31,7 +31,7 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // FileName is the index file in the instance directory.

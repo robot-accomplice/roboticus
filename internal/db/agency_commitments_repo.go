@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // AgencyCommitmentRepository persists active commitments and proactive

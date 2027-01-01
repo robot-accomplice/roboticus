@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/mechanic"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/mechanic"
 )
 
 // MechanicRepairTool lets the agent run the mechanic database-repair routine at

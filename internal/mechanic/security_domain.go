@@ -40,9 +40,9 @@ import (
 	"runtime"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/securityaudit"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/securityaudit"
 )
 
 // configFileMode is the owner-only permission the mechanic restricts a

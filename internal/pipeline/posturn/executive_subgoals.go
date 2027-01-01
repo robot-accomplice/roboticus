@@ -7,7 +7,7 @@
 
 package posturn
 
-import "kopos/internal/session"
+import "roboticus/internal/session"
 
 // ExecutiveContext is the narrow replacement for VerificationContext: exactly the two fields
 // the post-turn writers read, and nothing a model has to be asked for.

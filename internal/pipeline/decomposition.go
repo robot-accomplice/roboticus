@@ -1,9 +1,9 @@
 package pipeline
 
 import (
-	"kopos/internal/pipeline/artifacts"
-	"kopos/internal/pipeline/turntext"
-	"kopos/internal/textutil"
+	"roboticus/internal/pipeline/artifacts"
+	"roboticus/internal/pipeline/turntext"
+	"roboticus/internal/textutil"
 	"strings"
 )
 

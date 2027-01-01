@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/update"
+	"roboticus/internal/update"
 )
 
 func TestDownloadAndVerifyReleaseChecksums_EnforcesPinnedSignature(t *testing.T) {

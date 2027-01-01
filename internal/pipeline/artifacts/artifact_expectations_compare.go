@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 )
 
 var (

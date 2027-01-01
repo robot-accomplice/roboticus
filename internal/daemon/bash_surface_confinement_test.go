@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/agent"
-	"kopos/internal/core"
-	"kopos/internal/security"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent"
+	"roboticus/internal/core"
+	"roboticus/internal/security"
+	"roboticus/internal/testutil"
 )
 
 func TestToolRegistration_OmitsBashWhenConfinementUnsupportedAndEnabled(t *testing.T) {

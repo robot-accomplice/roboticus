@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/mcp"
+	"roboticus/internal/core"
+	"roboticus/internal/mcp"
 )
 
 func TestReadCatalogFetchesConfiguredRegistries(t *testing.T) {

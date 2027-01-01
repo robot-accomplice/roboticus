@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/calendar"
-	"kopos/internal/calendarruntime"
-	"kopos/internal/freebusy"
+	"roboticus/internal/calendar"
+	"roboticus/internal/calendarruntime"
+	"roboticus/internal/freebusy"
 )
 
 // fakeCalendar records every call, so a test can prove a refused write reached no server.

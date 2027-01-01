@@ -3,9 +3,9 @@ package pipeline
 import (
 	"context"
 
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/slowpath"
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/slowpath"
+	"roboticus/internal/pipeline/turndiag"
 )
 
 // slowPathInform fires the user-facing slow-path notice once per CONVERSATION. Called from

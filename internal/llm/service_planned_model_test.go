@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // prodShapedService mirrors the PROD routing config that turn 3c28a7a0 actually ran under, because

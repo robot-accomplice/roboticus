@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/mail"
-	"kopos/internal/mailsim"
+	"roboticus/internal/core"
+	"roboticus/internal/mail"
+	"roboticus/internal/mailsim"
 )
 
 // scriptedSender returns the scripted errors in order, then success.

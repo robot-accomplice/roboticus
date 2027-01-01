@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ConfigValidateTool lets the agent validate the instance's live configuration

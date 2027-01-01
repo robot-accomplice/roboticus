@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 func wiringFixture(t *testing.T, tools []string) (wiringDomain, *db.Store, *core.Config, context.Context) {

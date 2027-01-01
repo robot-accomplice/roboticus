@@ -1,6 +1,6 @@
 package pipeline
 
-import "kopos/internal/pipeline/guards"
+import "roboticus/internal/pipeline/guards"
 
 func guardContractEventDetails(events []guards.GuardContractEvent, outcome string) []map[string]any {
 	if len(events) == 0 {

@@ -25,7 +25,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // sessionScopedOrphanTables are the dependent tables keyed by a non-empty

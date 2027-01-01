@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // GetDaemonStatusTool lets the agent inspect live daemon runtime status:

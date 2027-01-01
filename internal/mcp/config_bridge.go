@@ -4,7 +4,7 @@ import (
 	"os"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ConfigFromCoreEntry is the single authoritative bridge from persisted config

@@ -3,8 +3,8 @@ package modelbench
 import (
 	"encoding/json"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 // ExerciseResultRowFrom maps a scored prompt outcome to its persistable row.

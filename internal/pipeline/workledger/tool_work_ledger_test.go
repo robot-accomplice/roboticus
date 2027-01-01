@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // The defect this closes: a session rebuilt after a suspend, restart, or approval had NO record of

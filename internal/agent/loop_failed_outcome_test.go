@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // failingFetchTool returns no Go error but reports its own failure, as ghola does for a non-zero exit.

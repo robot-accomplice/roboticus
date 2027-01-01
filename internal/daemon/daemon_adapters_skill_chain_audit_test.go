@@ -6,15 +6,15 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent"
-	"kopos/internal/agent/policy"
-	"kopos/internal/agent/skills"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/ledgervocab"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/agent/skills"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/ledgervocab"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 // KOP-200: a structured skill's tool chain is a second tool-execution sink beside the agent Loop.

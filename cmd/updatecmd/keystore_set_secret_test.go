@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/keystore"
-	"kopos/internal/testutil"
+	"roboticus/internal/keystore"
+	"roboticus/internal/testutil"
 )
 
 // runKeystoreSet runs keystore set with in as stdin and returns what it wrote to stdout and stderr.

@@ -14,10 +14,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/keystore"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/keystore"
+	"roboticus/internal/testutil"
 )
 
 // ─── Runtime Surfaces & Devices (static handlers) ───

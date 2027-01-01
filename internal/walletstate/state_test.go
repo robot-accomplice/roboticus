@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/wallet"
+	"roboticus/internal/db"
+	"roboticus/internal/wallet"
 )
 
 // walletTestStore opens a real migrated store: these invariants live in SQL (CASE WHEN /

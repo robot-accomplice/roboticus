@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/channel"
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/channel"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 func TestDaemon_NotifyInterruptedTurnsOnRestart(t *testing.T) {

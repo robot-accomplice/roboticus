@@ -8,8 +8,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/hostresources"
-	"kopos/internal/modelstate"
+	"roboticus/internal/hostresources"
+	"roboticus/internal/modelstate"
 )
 
 // BaselineRunRow is the durable metadata record for one exercise/baseline run.

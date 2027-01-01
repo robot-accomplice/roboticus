@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/classify/classifytest"
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/classify/classifytest"
+	"roboticus/internal/pipeline/turntext"
 )
 
 func platformTestPath(parts ...string) string {

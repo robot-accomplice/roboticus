@@ -3,14 +3,14 @@
 package daemon
 
 import (
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestControlStop_BootsOutInstalledLaunchAgent pins the fix for the operator-

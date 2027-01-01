@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"unicode/utf8"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // recordPromptPrefix records, for every model call after the first in a turn, whether this

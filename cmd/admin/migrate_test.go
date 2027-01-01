@@ -2,12 +2,12 @@ package admin
 
 import (
 	"encoding/json"
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestExportWorkspaceWritesManifestAndArtifacts(t *testing.T) {

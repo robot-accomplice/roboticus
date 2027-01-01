@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ATTACK 1 — GPU-binary provisioning integrity.

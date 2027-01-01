@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/pathargs"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/pathargs"
 )
 
 // --- Rule: Authority Level Gating ---

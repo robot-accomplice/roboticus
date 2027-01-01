@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"strings"
 
-	"kopos/internal/selfknowledge"
-	"kopos/internal/textutil"
+	"roboticus/internal/selfknowledge"
+	"roboticus/internal/textutil"
 )
 
 // generate renders docs/CONFIG.md from the single config walk (records.go). Reflection over
@@ -144,7 +144,7 @@ func formatDefault(v reflect.Value) string {
 // into. Config's own nested structs flatten; a struct from outside internal/core (time.Time, etc.)
 // is opaque.
 func isLeafStruct(t reflect.Type) bool {
-	return t.PkgPath() != "kopos/internal/core"
+	return t.PkgPath() != "roboticus/internal/core"
 }
 
 func anchorSuffix(fc fieldComment) string {

@@ -6,10 +6,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/agentstate"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/version"
+	"roboticus/internal/agentstate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/version"
 )
 
 // ListAgents returns the shared operator agent registry projection.

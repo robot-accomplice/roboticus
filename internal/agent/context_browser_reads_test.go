@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // TestDropSupersededBrowserReads proves only the MOST RECENT browser_read_page keeps its content;

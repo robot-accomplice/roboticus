@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"kopos/internal/agent"
-	"kopos/internal/db"
-	"kopos/internal/textutil"
+	"roboticus/internal/agent"
+	"roboticus/internal/db"
+	"roboticus/internal/textutil"
 	"strings"
 
 	"github.com/rs/zerolog/log"

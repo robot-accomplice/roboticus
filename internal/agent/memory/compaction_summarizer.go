@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/compaction"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/compaction"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 const compactionSummaryTimeout = 20 * time.Second

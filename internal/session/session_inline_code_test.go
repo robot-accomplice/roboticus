@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestAssistantContentForCurrentTurn_PreservesInlineCodeBlockFromToolCallMessage(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 
 	"github.com/spf13/viper"
 
-	"kopos/internal/core"
-	"kopos/internal/daemoncontrol"
+	"roboticus/internal/core"
+	"roboticus/internal/daemoncontrol"
 )
 
 // DaemonControlClient builds a control-channel client aimed at the locally

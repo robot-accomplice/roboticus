@@ -4,10 +4,10 @@ package models
 
 import (
 	"fmt"
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/modelbench"
-	"kopos/internal/textutil"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/modelbench"
+	"roboticus/internal/textutil"
 	"os"
 	"strings"
 

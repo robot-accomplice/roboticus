@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/teaming"
+	"roboticus/internal/core"
+	"roboticus/internal/teaming"
 )
 
 // TeamingRuntime supplies hot-reloaded A2A peer configuration and the outbound teaming client.

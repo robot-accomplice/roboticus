@@ -24,7 +24,7 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/calendar"
+	"roboticus/internal/calendar"
 )
 
 // icalUTCLayout is the iCalendar UTC date-time form. The client writes the

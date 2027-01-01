@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // WHY. The memory tiers of one retrieval call run in parallel, and each asks the vector leg for

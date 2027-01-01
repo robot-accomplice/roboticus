@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/slackapi"
+	"roboticus/internal/slackapi"
 )
 
 // SlackWriter is the Slack Web API surface the Slack write tools use. *slackapi.Client satisfies

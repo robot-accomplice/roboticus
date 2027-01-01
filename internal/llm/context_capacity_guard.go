@@ -6,7 +6,7 @@ import (
 	"context"
 	"fmt"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // RequestTokens estimates the size of a FINISHED request: every message plus every tool

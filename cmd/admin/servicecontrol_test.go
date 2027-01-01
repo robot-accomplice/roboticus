@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // cfgWithPIDFile returns a config whose PID file resolves to an absolute path in a

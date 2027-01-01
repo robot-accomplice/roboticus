@@ -2,7 +2,7 @@ package pipeline
 
 import (
 	"context"
-	"kopos/internal/pipeline/trace"
+	"roboticus/internal/pipeline/trace"
 	"strings"
 	"testing"
 )

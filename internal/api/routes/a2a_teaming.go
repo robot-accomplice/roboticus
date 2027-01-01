@@ -13,13 +13,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/hostresources/sampler"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline"
-	"kopos/internal/teaming"
-	"kopos/internal/version"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/hostresources/sampler"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/teaming"
+	"roboticus/internal/version"
 )
 
 // A2ATeamingDeps bundles the runtime dependencies for /api/a2a/v1/* routes.

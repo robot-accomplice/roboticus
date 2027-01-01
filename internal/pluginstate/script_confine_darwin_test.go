@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestPluginScriptCannotWriteOutsideItsRoots is the KOP-423 regression test. It runs a REAL

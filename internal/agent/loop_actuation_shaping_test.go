@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // TestFabricatedActuationCallIndex locks the detection that decides WHEN 2B re-grounds: only a browser

@@ -9,8 +9,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/db"
-	"kopos/internal/tracestate"
+	"roboticus/internal/db"
+	"roboticus/internal/tracestate"
 )
 
 // ListTraces returns recent pipeline traces.

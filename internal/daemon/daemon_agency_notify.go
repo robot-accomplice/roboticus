@@ -8,9 +8,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agency"
-	"kopos/internal/api"
-	"kopos/internal/core"
+	"roboticus/internal/agency"
+	"roboticus/internal/api"
+	"roboticus/internal/core"
 )
 
 // agencyStandingBlockOutcome is the outcome label for a recurring agency block

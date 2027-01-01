@@ -18,11 +18,11 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/llm"
-	"kopos/internal/productknowledge"
-	"kopos/internal/selfknowledge"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/llm"
+	"roboticus/internal/productknowledge"
+	"roboticus/internal/selfknowledge"
 )
 
 const (

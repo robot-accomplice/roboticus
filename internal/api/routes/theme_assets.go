@@ -5,7 +5,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/themestate"
+	"roboticus/internal/themestate"
 )
 
 // ServeThemeTexture serves a texture file from a theme's textures directory.

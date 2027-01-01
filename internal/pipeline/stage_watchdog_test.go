@@ -33,7 +33,7 @@
 package pipeline
 
 import (
-	"kopos/internal/pipeline/trace"
+	"roboticus/internal/pipeline/trace"
 	"testing"
 	"time"
 )

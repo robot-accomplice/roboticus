@@ -24,7 +24,7 @@
 // (runner / storage / consumption) is a deliberately separate follow-up.
 package compaction
 
-import "kopos/internal/llm"
+import "roboticus/internal/llm"
 
 // KeepRecentMessages is the boundary, shared between the digest RUNNER (which
 // compacts only the OLDER window, leaving this many recent messages out) and the

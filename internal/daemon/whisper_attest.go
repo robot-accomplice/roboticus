@@ -14,8 +14,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/llm"
-	"kopos/internal/proc"
+	"roboticus/internal/llm"
+	"roboticus/internal/proc"
 )
 
 // The transcriber refuses to transcribe unless the endpoint it talks to attests the

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestCompact_DeduplicatesAssistantEchoesAlreadyCoveredByNewerMessage(t *testing.T) {

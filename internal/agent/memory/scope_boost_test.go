@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // A boost is a soft preference (the PM role's project/issue/person scopes). It may reorder

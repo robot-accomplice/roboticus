@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 // The review queue had no expiry, and items waited from 2026-12-05 with nobody told. An item older

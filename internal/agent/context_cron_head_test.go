@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // WHY. Recorded on a live instance (2026-12-08, a mailbox-monitor cron run): the cron ceiling was

@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 const (

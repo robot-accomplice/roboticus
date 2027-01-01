@@ -5,10 +5,10 @@ import (
 	"errors"
 	"testing"
 
-	"kopos/internal/agent"
-	"kopos/internal/core"
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/agent"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/turndiag"
 )
 
 type emptyLoopExecutor struct {

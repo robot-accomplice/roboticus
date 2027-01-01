@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/errbus"
-	"kopos/internal/textutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
+	"roboticus/internal/textutil"
 )
 
 func ModelSpecForTarget(target RouteTarget) string {

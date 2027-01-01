@@ -15,7 +15,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 	"strings"
 
 	"github.com/rs/zerolog/log"

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/selfknowledge"
+	"roboticus/internal/selfknowledge"
 )
 
 // The orientation line must state the DOTTED path, the bare row key, and the section, because the

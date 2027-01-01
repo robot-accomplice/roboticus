@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // CronLegacyCreatorAuthority is what a NULL cron_jobs.creator_authority resolves to: a job that

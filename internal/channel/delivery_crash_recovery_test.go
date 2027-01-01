@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 // The daemon's stranded-delivery recovery statement, copied verbatim from

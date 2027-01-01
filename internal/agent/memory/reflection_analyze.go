@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 )
 
 type EpisodeInput struct {

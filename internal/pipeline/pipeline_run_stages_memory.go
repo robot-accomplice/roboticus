@@ -5,14 +5,14 @@ import (
 	"context"
 	"strings"
 
-	agentmemory "kopos/internal/agent/memory"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turnpolicy"
+	agentmemory "roboticus/internal/agent/memory"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
 )

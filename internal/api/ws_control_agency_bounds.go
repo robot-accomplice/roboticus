@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline"
 )
 
 func agencyConfigFromDeps(deps WSHandlerDeps) core.AgencyConfig {

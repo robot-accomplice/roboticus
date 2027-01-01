@@ -4,7 +4,7 @@ package llm
 import (
 	"context"
 	"fmt"
-	"kopos/internal/db"
+	"roboticus/internal/db"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"

@@ -2,13 +2,13 @@ package pipeline
 
 import (
 	"context"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/perception"
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/pipeline/turnpolicy"
-	"kopos/internal/session"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/perception"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/turnpolicy"
+	"roboticus/internal/session"
 	"strings"
 	"testing"
 )

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // Stranded media-capture scratch dirs are the first reclaim class that lives

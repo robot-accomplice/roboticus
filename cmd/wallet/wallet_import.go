@@ -8,9 +8,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/keystore"
-	corewallet "kopos/internal/wallet"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/keystore"
+	corewallet "roboticus/internal/wallet"
 )
 
 var importKeyFile string

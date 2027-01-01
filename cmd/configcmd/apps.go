@@ -9,10 +9,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/appstate"
-	"kopos/internal/core"
-	"kopos/internal/daemon"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/appstate"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
 )
 
 var appsCmd = &cobra.Command{

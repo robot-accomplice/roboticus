@@ -3,7 +3,7 @@ package policy
 import (
 	"testing"
 
-	"kopos/internal/agent/tools"
+	"roboticus/internal/agent/tools"
 )
 
 // KOP-391: approvals.spend_threshold and approvals.require_confirmation live in kopos.toml and

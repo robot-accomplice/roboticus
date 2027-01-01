@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // tokensOfChars builds a string that estimateTokens (CharsPerToken=4) values at ~tokens.

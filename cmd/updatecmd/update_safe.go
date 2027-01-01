@@ -15,9 +15,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 const (

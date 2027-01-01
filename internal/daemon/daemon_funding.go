@@ -6,7 +6,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/api"
+	"roboticus/internal/api"
 )
 
 // fundingNotificationLatch enforces "notify once, then shut up" for provider

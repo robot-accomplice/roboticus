@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"testing"
 
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 type retryAwareExecutor struct {

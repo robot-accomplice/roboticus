@@ -3,7 +3,7 @@ package updatecmd
 import (
 	"context"
 	"fmt"
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,8 +13,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/internal/core"
-	"kopos/internal/productknowledge"
+	"roboticus/internal/core"
+	"roboticus/internal/productknowledge"
 )
 
 var (

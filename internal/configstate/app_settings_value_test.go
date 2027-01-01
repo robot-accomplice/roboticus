@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/keystore"
-	"kopos/internal/testutil"
+	"roboticus/internal/keystore"
+	"roboticus/internal/testutil"
 )
 
 // A feature name no manifest declares must be an error, never "ready". Otherwise a typo in

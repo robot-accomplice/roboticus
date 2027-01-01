@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/mechanic"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/mechanic"
 )
 
 // TestRenderMechanicApplyResult_SurfacesPerItemFailures pins the operator-facing

@@ -12,7 +12,7 @@ import (
 	"os"
 	"strings"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // promptFullTextEnvVar gates the OPTIONAL full-text capture of the assembled

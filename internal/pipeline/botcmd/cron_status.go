@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // cronStatus summarizes scheduler health for the /status surface. It reports

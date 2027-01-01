@@ -5,7 +5,7 @@ package llm
 import (
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // Select picks the best model for a request based on message complexity.

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestVerifyExerciseServedModels guards the exercise preflight: a run whose local label is not

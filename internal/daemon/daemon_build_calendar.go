@@ -5,8 +5,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 )
 
 // appendCalendarGatedTools adds the calendar write tools to the gated set when the calendar is

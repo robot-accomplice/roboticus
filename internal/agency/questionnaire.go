@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // Operator-defined agency bound postures (Dreaming Plan Decision C / Phase 3 items 4-5).

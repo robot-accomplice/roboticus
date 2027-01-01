@@ -5,7 +5,7 @@ package agent
 import (
 	"context"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // recordDraftRejectedAsAnswer is the RCA trail for a draft the finalizer did not ship (Rule 13).

@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 func TestGetTurnTools_HappyPath(t *testing.T) {

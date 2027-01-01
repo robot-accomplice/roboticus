@@ -3,7 +3,7 @@
 package pipeline
 
 import (
-	"kopos/internal/pipeline/retrypolicy"
+	"roboticus/internal/pipeline/retrypolicy"
 	"strings"
 )
 

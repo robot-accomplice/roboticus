@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestPrepareBrief_IsReadOnlyAndHasExecutor(t *testing.T) {

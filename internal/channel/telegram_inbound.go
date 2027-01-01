@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"strings"
 
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 )
 
 const maxTelegramReplyContextBytes = 2000

@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/core"
-	"kopos/internal/daemoncontrol"
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/core"
+	"roboticus/internal/daemoncontrol"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // refusingDaemon answers every request with 401, as a daemon with server.api_key set does

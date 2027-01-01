@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 func TestWebSocketControl_DBMaintenanceRunsThroughStore(t *testing.T) {

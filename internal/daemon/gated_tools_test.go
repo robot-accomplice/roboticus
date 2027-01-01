@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 )
 
 // TestEffectiveGatedTools_DefaultGatesEvaluate encodes the swarm D2 decision: when the

@@ -176,7 +176,7 @@ build-ci:
     commit_sha="$(git rev-parse HEAD)"
     export CGO_ENABLED=0 GOOS=linux GOARCH=amd64
     go build -trimpath \
-        -ldflags="-s -w -X kopos/internal/version.Version=ci-${commit_sha:0:8} -X kopos/cmd/internal/cmdutil.Version=ci-${commit_sha:0:8} -X kopos/internal/daemon.version=ci-${commit_sha:0:8}" \
+        -ldflags="-s -w -X roboticus/internal/version.Version=ci-${commit_sha:0:8} -X roboticus/cmd/internal/cmdutil.Version=ci-${commit_sha:0:8} -X roboticus/internal/daemon.version=ci-${commit_sha:0:8}" \
         -o kopos .
     if [[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" ]]; then
         ./kopos version

@@ -15,7 +15,7 @@ import (
 	"os"
 	"os/exec"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 	"path/filepath"
 	"slices"
 	"strings"

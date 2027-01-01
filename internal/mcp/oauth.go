@@ -12,11 +12,11 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/httpx"
-	"kopos/internal/keystore"
-	"kopos/internal/oauth"
-	"kopos/internal/textutil"
+	"roboticus/internal/core"
+	"roboticus/internal/httpx"
+	"roboticus/internal/keystore"
+	"roboticus/internal/oauth"
+	"roboticus/internal/textutil"
 )
 
 // MCP OAuth turnkey discovery + registration.

@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 
 	"github.com/rs/zerolog/log"
 )

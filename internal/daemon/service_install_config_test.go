@@ -1,13 +1,13 @@
 package daemon
 
 import (
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestServiceInstallConfig_EmbedsConfigPath pins the v1.0.6 invariant that

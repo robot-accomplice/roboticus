@@ -27,8 +27,8 @@ import (
 	"io"
 	"time"
 
-	"kopos/internal/hostresources"
-	"kopos/internal/modelstate"
+	"roboticus/internal/hostresources"
+	"roboticus/internal/modelstate"
 )
 
 type ExerciseOutcomeClass string

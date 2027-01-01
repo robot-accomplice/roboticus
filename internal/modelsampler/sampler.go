@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/modelstate"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/modelstate"
 )
 
 // servedModelSampleTimeout bounds the /v1/models read on a local server. It matches the other

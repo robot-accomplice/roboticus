@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // ClusterMemories runs the full pass end to end: load embeddings -> threshold-incremental grouping

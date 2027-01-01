@@ -11,9 +11,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/omni"
-	"kopos/internal/pipeline"
+	"roboticus/internal/core"
+	"roboticus/internal/omni"
+	"roboticus/internal/pipeline"
 )
 
 func (d *Daemon) ensureOmniReady(ctx context.Context, cfg *core.Config) (*omni.Client, string, error) {

@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/mechanic"
-	"kopos/internal/testutil"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/mechanic"
+	"roboticus/internal/testutil"
 )
 
 // TestSplitProposals_GroupsByKeyAndSeparatesInformational pins how the walk carves

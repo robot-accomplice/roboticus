@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // The embedder GGUF tests (embedder_gguf_test.go) already prove the generic

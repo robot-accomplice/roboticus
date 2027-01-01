@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent/memory"
-	"kopos/internal/compaction"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/compaction"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 // TestConsumeDigest_EndToEnd_Persisted is the Finding-1 end-to-end proof across the

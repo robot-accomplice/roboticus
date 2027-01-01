@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 const systemProfilerBinary = "system_profiler"

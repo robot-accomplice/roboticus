@@ -3,8 +3,8 @@ package pipeline_test
 import (
 	"context"
 
-	"kopos/internal/pipeline"
-	"kopos/internal/session"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/session"
 )
 
 var _ pipeline.ToolExecutor = (*mockToolExecutor)(nil)

@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"strings"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 func routeForInferenceOutcome(requestModel, provider, responseModel string) string {

@@ -3,7 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 	"strings"
 	"time"
 	"unicode/utf8"

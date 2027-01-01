@@ -13,16 +13,16 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/hostresources"
-	hostsampler "kopos/internal/hostresources/sampler"
-	"kopos/internal/llm"
-	"kopos/internal/modelbench"
-	"kopos/internal/modelsampler"
-	"kopos/internal/modelstate"
-	"kopos/internal/pipeline"
-	"kopos/internal/statsview"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/hostresources"
+	hostsampler "roboticus/internal/hostresources/sampler"
+	"roboticus/internal/llm"
+	"roboticus/internal/modelbench"
+	"roboticus/internal/modelsampler"
+	"roboticus/internal/modelstate"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/statsview"
 )
 
 type baselineRunStartRequest struct {

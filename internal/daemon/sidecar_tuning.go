@@ -6,9 +6,9 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"kopos/internal/core"
-	"kopos/internal/hardware"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/hardware"
+	"roboticus/internal/llm"
 )
 
 // chatSidecarTuning is the resolved, config-overridable llama-server invocation

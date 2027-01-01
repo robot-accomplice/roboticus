@@ -2,12 +2,12 @@
 package turnpolicy
 
 import (
-	"kopos/internal/core"
+	"roboticus/internal/core"
 	"testing"
 
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/perception"
-	"kopos/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/perception"
+	"roboticus/internal/pipeline/tasksynth"
 )
 
 func TestDeriveTurnEnvelopePolicy_SchedulingTurnUsesFocusedSchedulingEnvelope(t *testing.T) {

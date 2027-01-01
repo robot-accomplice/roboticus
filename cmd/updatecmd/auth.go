@@ -4,14 +4,14 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"kopos/internal/keystore"
-	"kopos/internal/oauth"
+	"roboticus/internal/keystore"
+	"roboticus/internal/oauth"
 )
 
 var authCmd = &cobra.Command{

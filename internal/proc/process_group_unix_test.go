@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/proc"
+	"roboticus/internal/proc"
 )
 
 // TestProcess_ProcessGroupReapsGrandchild encodes the whole point of

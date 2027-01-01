@@ -4,8 +4,8 @@ package pipeline
 import (
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/guards"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/guards"
 )
 
 // PresetAPI returns the standard HTTP API preset (full pipeline, operator authority).

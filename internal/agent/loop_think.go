@@ -6,8 +6,8 @@ import (
 	"errors"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 
 	"github.com/rs/zerolog/log"
 )

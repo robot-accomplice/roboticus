@@ -3,8 +3,8 @@ package llm
 import (
 	"context"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 func ModelPoliciesFromCore(cfg map[string]core.ModelPolicyConfig) map[string]ModelPolicy {

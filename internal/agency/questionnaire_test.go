@@ -3,8 +3,8 @@ package agency_test
 import (
 	"testing"
 
-	"kopos/internal/agency"
-	"kopos/internal/core"
+	"roboticus/internal/agency"
+	"roboticus/internal/core"
 )
 
 func TestPolicy_PauseSwitchBlocksAllUnaskedActions(t *testing.T) {

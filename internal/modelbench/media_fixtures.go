@@ -5,10 +5,10 @@ import (
 	"context"
 	"time"
 
-	"kopos/internal/camera"
-	"kopos/internal/llm"
-	"kopos/internal/video"
-	"kopos/internal/voice"
+	"roboticus/internal/camera"
+	"roboticus/internal/llm"
+	"roboticus/internal/video"
+	"roboticus/internal/voice"
 )
 
 type fixtureTranscriber struct{}

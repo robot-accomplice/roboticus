@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 const testFramePayload = "jpeg"

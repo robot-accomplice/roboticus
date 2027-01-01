@@ -10,8 +10,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/api"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/api"
 )
 
 func TestCircuitStatusCmd_UsesDaemonControlWebSocket(t *testing.T) {

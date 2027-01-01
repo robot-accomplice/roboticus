@@ -18,7 +18,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 
 	_ "modernc.org/sqlite"
 )

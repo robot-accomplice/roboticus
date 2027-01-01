@@ -7,12 +7,12 @@ import (
 	"os"
 	"strings"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/daemon"
-	"kopos/internal/db"
-	"kopos/internal/keystore"
-	"kopos/internal/mechanic"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
+	"roboticus/internal/db"
+	"roboticus/internal/keystore"
+	"roboticus/internal/mechanic"
 )
 
 // mechanicDomainProgress builds the opt-in RunMechanic progress callback that

@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agency"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/agency"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 func seedRuleTestMessage(t *testing.T, store *db.Store, id, content string) {

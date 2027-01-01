@@ -5,8 +5,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // CompactionStage controls how aggressively context is compressed.

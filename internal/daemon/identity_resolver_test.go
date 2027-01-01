@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/keystore"
+	"roboticus/internal/keystore"
 )
 
 func newTestKeystore(t *testing.T) *keystore.Keystore {

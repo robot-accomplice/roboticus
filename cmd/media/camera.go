@@ -9,13 +9,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/camera"
-	"kopos/internal/core"
-	"kopos/internal/daemon"
-	"kopos/internal/llm"
-	"kopos/internal/mediadevices"
-	"kopos/internal/pipeline"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/camera"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
+	"roboticus/internal/llm"
+	"roboticus/internal/mediadevices"
+	"roboticus/internal/pipeline"
 )
 
 const (

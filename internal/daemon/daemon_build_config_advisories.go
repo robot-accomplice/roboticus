@@ -8,7 +8,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // warnUnsupportedConfigKeys tells the operator, at boot, when their config file contains keys the

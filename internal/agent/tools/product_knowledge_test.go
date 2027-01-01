@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/productknowledge"
+	"roboticus/internal/productknowledge"
 )
 
 func TestProductKnowledgeToolSearchesSourceBackedDocs(t *testing.T) {

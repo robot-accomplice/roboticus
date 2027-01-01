@@ -3,7 +3,7 @@ package agency
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func alwaysAskCfg() core.AgencyConfig {

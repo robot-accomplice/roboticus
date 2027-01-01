@@ -6,14 +6,14 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/agent/policy"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/pipeline/artifacts"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turntext"
-	"kopos/internal/session"
+	"roboticus/internal/agent/policy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/artifacts"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turntext"
+	"roboticus/internal/session"
 )
 
 type directArtifactWriteIntent struct {

@@ -10,11 +10,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	cmdutil "kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/hardware"
-	"kopos/internal/keystore"
-	"kopos/internal/llm"
+	cmdutil "roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/hardware"
+	"roboticus/internal/keystore"
+	"roboticus/internal/llm"
 )
 
 var setupCmd = &cobra.Command{

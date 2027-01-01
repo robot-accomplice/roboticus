@@ -18,7 +18,7 @@ import (
 	"context"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // ScopeMode says how a constraint is applied.

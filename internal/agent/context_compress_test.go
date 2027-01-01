@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestBuildRequest_PromptCompressionPreservesLastUserMessage(t *testing.T) {

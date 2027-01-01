@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/agent"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // A benchmark turn must never resolve a model-invented write path against the

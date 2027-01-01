@@ -3,7 +3,7 @@ package pipeline
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // The ceiling is lifted on both resolution paths (the RBAC fast path and the channel mode switch)

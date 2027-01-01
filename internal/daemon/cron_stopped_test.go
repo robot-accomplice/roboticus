@@ -5,11 +5,11 @@ import (
 	"errors"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/pipeline"
-	"kopos/internal/schedule"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/schedule"
+	"roboticus/internal/testutil"
 )
 
 // stoppingRunner changes the job's row while the run is in flight, the way an operator or the

@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/modelbench"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/modelbench"
 )
 
 func TestModelsListCmd_NoLocalScorecardDoesNotRequireAPI(t *testing.T) {

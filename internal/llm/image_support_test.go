@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // WHY THESE TESTS EXIST. A live agent could not say whether it can see photos: nothing in its context

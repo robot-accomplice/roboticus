@@ -4,10 +4,10 @@ package channels
 import (
 	"context"
 	"fmt"
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/keystore"
-	"kopos/internal/mail"
-	"kopos/internal/mailruntime"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/keystore"
+	"roboticus/internal/mail"
+	"roboticus/internal/mailruntime"
 	"strings"
 	"time"
 )

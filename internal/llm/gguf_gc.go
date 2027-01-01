@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ggufPartStaleAfter bounds how old an abandoned *.gguf.part download file must

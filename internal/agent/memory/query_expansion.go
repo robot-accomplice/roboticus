@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // C7 of the memory search bake-off (docs/decisions/2026-12-09-memory-search.md): a model rewrites

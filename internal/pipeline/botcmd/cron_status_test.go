@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 func TestCronStatusCounts_ReportsRunsNotJustFailures(t *testing.T) {

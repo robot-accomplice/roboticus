@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"kopos/internal/agent/memory"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // DomainScratchpadDrift is the AUTO-APPLY half of scratchpad lifecycle maintenance.

@@ -15,8 +15,8 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 func setupSafeUpdateTestEnv(t *testing.T) (homeDir, execPath, configPath string) {

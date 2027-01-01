@@ -6,9 +6,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/api"
-	"kopos/internal/core"
-	"kopos/internal/netguard"
+	"roboticus/internal/api"
+	"roboticus/internal/core"
+	"roboticus/internal/netguard"
 )
 
 // announceAPIBind prints the address the API listener uses, and warns when it is not loopback

@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/proc"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/proc"
+	"roboticus/internal/testutil"
 )
 
 const (

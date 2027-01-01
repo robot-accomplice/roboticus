@@ -3,10 +3,10 @@ package routes
 import (
 	"context"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
 )
 
 // loadSessionTurnsForAnalysis loads each turn for a session together with its

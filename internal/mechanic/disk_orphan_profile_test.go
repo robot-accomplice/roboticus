@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/browser"
-	"kopos/internal/browserruntime"
-	"kopos/internal/core"
+	"roboticus/internal/browser"
+	"roboticus/internal/browserruntime"
+	"roboticus/internal/core"
 )
 
 // Reproduced from real recorded state (~/.kopos-dev, 2026-07-22): TWO managed profiles

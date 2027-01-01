@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ErrMaxTurns is returned when the ReAct loop exceeds the configured turn limit.

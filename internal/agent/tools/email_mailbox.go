@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/mail"
+	"roboticus/internal/core"
+	"roboticus/internal/mail"
 )
 
 // Mailbox is the folder and message seam the mailbox tools need (KOP-293 gap

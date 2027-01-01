@@ -14,7 +14,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"kopos/internal/configstate"
+	"roboticus/internal/configstate"
 )
 
 // Manifest is the parsed manifest.toml of an app package.

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/pipeline/trace"
+	"roboticus/internal/pipeline/trace"
 )
 
 var (

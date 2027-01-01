@@ -1,8 +1,8 @@
 package pipeline
 
 import (
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/trace"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/trace"
 	"testing"
 )
 

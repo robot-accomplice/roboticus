@@ -10,11 +10,11 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/calendarruntime"
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/mail/maildb"
-	"kopos/internal/mailruntime"
+	"roboticus/internal/calendarruntime"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/mail/maildb"
+	"roboticus/internal/mailruntime"
 )
 
 // channelRegistrar is one channel's boot wiring, as data.

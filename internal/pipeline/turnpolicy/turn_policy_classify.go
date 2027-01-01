@@ -2,8 +2,8 @@
 package turnpolicy
 
 import (
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/turntext"
 	"strings"
 )
 

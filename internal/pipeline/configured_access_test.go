@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestConfiguredAccessFromConfig_DefaultHasNoCalendarOrEmailAccess(t *testing.T) {

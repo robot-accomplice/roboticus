@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 func TestUpdateStateRoundTrip(t *testing.T) {

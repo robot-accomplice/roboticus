@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/hostresources"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/hostresources"
+	"roboticus/internal/llm"
 )
 
 // DomainModelFit is the stable name of the advisory local-model right-sizing domain.

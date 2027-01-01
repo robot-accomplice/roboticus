@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/mechanic"
-	"kopos/internal/schedule"
+	"roboticus/internal/mechanic"
+	"roboticus/internal/schedule"
 )
 
 // THE GATE. Every reportable mechanic domain must be reachable from the daemon's maintenance

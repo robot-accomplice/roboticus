@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestBreakerActionForError pins Defect C: a framework-authored contract error

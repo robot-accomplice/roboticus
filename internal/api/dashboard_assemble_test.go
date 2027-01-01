@@ -6,7 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"kopos/internal/themestate"
+	"roboticus/internal/themestate"
 )
 
 // The browser must get one self-contained page: a marker left in the served HTML would ship a

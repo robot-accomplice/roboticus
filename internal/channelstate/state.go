@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/keystore"
-	"kopos/internal/mailruntime"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/keystore"
+	"roboticus/internal/mailruntime"
 )
 
 type Channel struct {

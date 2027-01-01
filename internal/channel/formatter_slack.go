@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"kopos/internal/slackapi"
+	"roboticus/internal/slackapi"
 )
 
 var slackStrikeRe = regexp.MustCompile(`~~([^~\n]+)~~`)

@@ -3,7 +3,7 @@ package cmd
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // KOP-437: the daemon re-decodes the file on every hot reload. A --api-key flag or a

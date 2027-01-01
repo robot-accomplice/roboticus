@@ -5,8 +5,8 @@ import (
 	"errors"
 	"path/filepath"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
 )
 
 func ReadCapabilities() map[string]any {

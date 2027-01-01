@@ -8,8 +8,8 @@ import (
 	"encoding/hex"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // asyncApprovalID keys an async approval on the session, a content hash of the exact gated call

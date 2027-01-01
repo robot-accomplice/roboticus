@@ -33,10 +33,10 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/plugin"
-	"kopos/internal/pluginstate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/plugin"
+	"roboticus/internal/pluginstate"
 )
 
 const (

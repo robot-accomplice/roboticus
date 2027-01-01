@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/ledgervocab"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/ledgervocab"
+	"roboticus/internal/llm"
 )
 
 // KOP-316: independent reads in one model response used to run one after another, so the turn paid

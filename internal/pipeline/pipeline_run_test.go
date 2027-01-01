@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turnpolicy"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turnpolicy"
 )
 
 // stubExecutor is a minimal ToolExecutor for pipeline tests.

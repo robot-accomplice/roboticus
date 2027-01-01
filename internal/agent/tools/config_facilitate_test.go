@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 func TestConfigGetTool_ReadsLiveSnapshotAndRedactsSecrets(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 var localSlotCountCache sync.Map // baseURL -> int (0 = unsupported or single-slot)

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/session"
+	"roboticus/internal/session"
 )
 
 type captureInformer struct{ messages []string }

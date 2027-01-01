@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
 
 	"github.com/pelletier/go-toml/v2"
 )

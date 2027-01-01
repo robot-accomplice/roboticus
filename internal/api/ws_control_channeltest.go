@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/workspacestate"
+	"roboticus/internal/workspacestate"
 )
 
 func handleChannelTestControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {

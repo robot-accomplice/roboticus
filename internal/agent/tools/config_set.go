@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // agentProtectedConfigSections are top-level config sections the agent may NEVER mutate,

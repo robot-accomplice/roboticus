@@ -8,7 +8,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/security"
+	"roboticus/internal/security"
 )
 
 // SandboxCfg holds OS-level process confinement settings.

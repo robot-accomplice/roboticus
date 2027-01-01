@@ -9,11 +9,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/catalog"
-	"kopos/internal/core"
-	"kopos/internal/hardware"
-	"kopos/internal/llm"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/catalog"
+	"roboticus/internal/core"
+	"roboticus/internal/hardware"
+	"roboticus/internal/llm"
 )
 
 // catalogSearchLimit caps HuggingFace search hits, matching the dashboard Catalog

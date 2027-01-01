@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/events"
+	"roboticus/internal/events"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

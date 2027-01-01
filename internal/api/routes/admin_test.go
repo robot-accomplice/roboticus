@@ -8,7 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 func TestListSkills(t *testing.T) {

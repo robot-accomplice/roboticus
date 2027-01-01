@@ -4,10 +4,10 @@ package agent
 import (
 	"context"
 	"fmt"
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/session"
-	"kopos/internal/textutil"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/session"
+	"roboticus/internal/textutil"
 	"regexp"
 	"strings"
 

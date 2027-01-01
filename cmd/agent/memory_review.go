@@ -4,8 +4,8 @@ package agent
 import (
 	"fmt"
 
-	"kopos/cmd/internal/cmdutil"
-	memorycore "kopos/internal/agent/memory"
+	"roboticus/cmd/internal/cmdutil"
+	memorycore "roboticus/internal/agent/memory"
 
 	"github.com/spf13/cobra"
 )

@@ -3,9 +3,9 @@ package routes
 import (
 	"net/http"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/statusview"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/statusview"
 )
 
 // AgentStatus returns agent diagnostics matching the Rust response shape. The

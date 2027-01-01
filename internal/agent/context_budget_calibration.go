@@ -2,7 +2,7 @@
 // Calibrates prompt-budget enforcement against the provider's measured prompt_tokens (KOP-498).
 package agent
 
-import "kopos/internal/llm"
+import "roboticus/internal/llm"
 
 // estimateRequestTokens returns the estimated token size of the full request:
 // all messages (system prompt, memory, overlays, history, tool calls, reasoning)

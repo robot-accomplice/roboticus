@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/security"
+	"roboticus/internal/security"
 )
 
 func TestGetToolList_ExplainsUnavailableBashOnUnsupportedPlatform(t *testing.T) {

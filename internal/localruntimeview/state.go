@@ -12,9 +12,9 @@ import (
 	"fmt"
 	"runtime"
 
-	"kopos/internal/core"
-	hostsampler "kopos/internal/hostresources/sampler"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	hostsampler "roboticus/internal/hostresources/sampler"
+	"roboticus/internal/llm"
 )
 
 const gib = 1024 * 1024 * 1024

@@ -4,8 +4,8 @@ import (
 	"context"
 	"slices"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
 )
 
 // readPageToolName is the browser read whose results supersede one another.

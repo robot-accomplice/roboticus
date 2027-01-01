@@ -17,7 +17,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // twoProviderService builds a Service with two registered providers and the

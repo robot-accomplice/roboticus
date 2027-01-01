@@ -3,12 +3,12 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestWebSocketControl_AppInstall covers the dashboard app.catalog.install control:

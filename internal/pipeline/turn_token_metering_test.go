@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/testutil"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/testutil"
 )
 
 // meteredExecutor reports two model attempts through the inference observer, the

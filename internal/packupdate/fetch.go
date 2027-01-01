@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/httpx"
-	"kopos/internal/update"
+	"roboticus/internal/httpx"
+	"roboticus/internal/update"
 )
 
 // DefaultRepo is the GitHub repository whose pack-v* releases carry the product-knowledge

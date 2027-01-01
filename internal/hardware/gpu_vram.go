@@ -5,7 +5,7 @@ import (
 	"context"
 	"os/exec"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 	"strconv"
 	"strings"
 	"time"

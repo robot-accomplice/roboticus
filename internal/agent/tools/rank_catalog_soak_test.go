@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/calendarruntime"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/calendarruntime"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 func sidecarEmbeddingClient(t *testing.T, ctx context.Context) *llm.EmbeddingClient {

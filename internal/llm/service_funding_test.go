@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // fundingTestService builds a minimal Service backed by a real temp store with a

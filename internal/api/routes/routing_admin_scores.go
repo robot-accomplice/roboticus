@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // ResetModelScores clears metascore quality observations for one model or all models.

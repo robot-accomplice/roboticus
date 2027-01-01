@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestBuildRegistryScansConfiguredPluginDir(t *testing.T) {

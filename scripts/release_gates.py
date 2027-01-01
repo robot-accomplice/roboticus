@@ -85,10 +85,10 @@ GATES = [
               "locally while CI was red. The 45m ceiling is headroom for a cold build cache, "
               "not a budget to grow into.", ci_job="test", ci_step="Run unit tests with race detector and coverage (db shard)"),
     dict(id="test-rest", phase="ci", title="unit tests: everything except internal/db, race detector + coverage",
-         cmd="go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m $(go list ./... | grep -v '^kopos/internal/db' | sort)",
+         cmd="go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m $(go list ./... | grep -v '^roboticus/internal/db' | sort)",
          ci=True,
          ci_evidence="go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m ${packages}",
-         local_ci_evidence="go test -race -timeout 30m \\$(go list ./... | grep -v '^kopos/internal/db')",
+         local_ci_evidence="go test -race -timeout 30m \\$(go list ./... | grep -v '^roboticus/internal/db')",
          note="CI computes the package list into $packages (round-robin across two shards); "
               "locally one invocation covers the same set.", ci_job="test", ci_step="Run unit tests with race detector and coverage (rest shard)"),
     dict(id="smoke", phase="ci", title="smoke test",

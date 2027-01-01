@@ -6,8 +6,8 @@ package updatecmd
 import (
 	"fmt"
 	"io"
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
 	"os"
 	"path/filepath"
 	"strings"

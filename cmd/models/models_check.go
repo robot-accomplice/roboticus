@@ -15,10 +15,10 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/llm"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/llm"
 )
 
 // ModelChainCheckEntry reports readiness for one entry in models.primary + models.fallbacks (KOP-322).

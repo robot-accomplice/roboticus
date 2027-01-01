@@ -34,7 +34,7 @@ import (
 	"github.com/kardianos/service"
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // stopGracefulTimeout is the budget for SIGTERM-based graceful

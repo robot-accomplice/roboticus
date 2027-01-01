@@ -1,8 +1,8 @@
 package perception
 
 import (
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/tasksynth"
 	"strings"
 	"testing"
 )

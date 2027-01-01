@@ -9,8 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/db"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/db"
 )
 
 // performUpdateRollback restores kopos.prev and (if a migration advanced schema_version) the

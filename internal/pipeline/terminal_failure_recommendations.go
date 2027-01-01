@@ -5,8 +5,8 @@ import (
 	"errors"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/turndiag"
 )
 
 func TerminalFailureRecommendations(err error, summary turndiag.TurnDiagnosticSummary) []turndiag.TurnRecommendation {

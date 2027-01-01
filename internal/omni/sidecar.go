@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // BuildArgs constructs the llama-omni-server command-line arguments strictly from

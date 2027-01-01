@@ -5,8 +5,8 @@
 package pipeline
 
 import (
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/turnpolicy"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/turnpolicy"
 )
 
 // stabilizeSessionToolDefs preserves the session's previously offered tools in their exact

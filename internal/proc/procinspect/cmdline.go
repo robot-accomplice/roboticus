@@ -18,7 +18,7 @@ import (
 
 	"github.com/shirou/gopsutil/v4/process"
 
-	"kopos/internal/proc"
+	"roboticus/internal/proc"
 )
 
 // CommandLine returns the full command line of a live process. ok=false means the command line

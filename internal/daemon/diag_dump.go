@@ -9,7 +9,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // Diagnostic goroutine-dump-on-signal (#6 crash-capture / Rule 14): a hung daemon

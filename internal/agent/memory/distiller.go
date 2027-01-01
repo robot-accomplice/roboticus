@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // ErrTrivialDistillCluster reports that every entry in a distillation cluster

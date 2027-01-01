@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/classify"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/classify"
 )
 
 type advCaseFile struct {

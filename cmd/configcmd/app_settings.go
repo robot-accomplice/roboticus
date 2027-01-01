@@ -13,12 +13,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	cmdutil "kopos/cmd/internal/cmdutil"
-	"kopos/internal/appstate"
-	"kopos/internal/configstate"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/keystore"
+	cmdutil "roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/appstate"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/keystore"
 )
 
 // Audit source strings for the two CLI entry points.

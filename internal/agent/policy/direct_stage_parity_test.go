@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 )
 
 type riskStubTool struct {

@@ -5,8 +5,8 @@ import (
 	"encoding/base64"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // TestEmbeddedContentPart_InlinesFrameBytes proves the single frame->inline-image

@@ -27,8 +27,8 @@ import (
 	"fmt"
 	"strings"
 
-	agentmemory "kopos/internal/agent/memory"
-	"kopos/internal/db"
+	agentmemory "roboticus/internal/agent/memory"
+	"roboticus/internal/db"
 )
 
 // PolicyIngestTool wraps Manager.IngestPolicyDocument. AgentIdentity is the

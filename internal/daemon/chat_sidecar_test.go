@@ -11,8 +11,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // cfgWithChatHost returns a config whose InstanceDir resolves to dir, with the

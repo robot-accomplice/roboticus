@@ -11,7 +11,7 @@ import (
 	"github.com/kardianos/service"
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ServiceConfig returns the baseline kardianos service identity — Name,

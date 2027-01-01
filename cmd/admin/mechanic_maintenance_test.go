@@ -3,8 +3,8 @@ package admin
 import (
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/core"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/core"
 )
 
 func TestMechanicDaemonEndpoint_DefaultsToBindPort(t *testing.T) {

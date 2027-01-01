@@ -8,9 +8,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 type policyDecisionAuditContext struct {

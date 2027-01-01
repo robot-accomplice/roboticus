@@ -1,6 +1,6 @@
 package tasksynth
 
-import "kopos/internal/pipeline/classify/classifytest"
+import "roboticus/internal/pipeline/classify/classifytest"
 
 // Short local names for the shared head fixtures.
 var (

@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ScopedTool is one [[profile.tool_scope]] row: a tool the persona works with and its

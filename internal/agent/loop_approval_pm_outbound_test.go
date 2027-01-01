@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/appstate"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/appstate"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // pmOutboundTools are the project manager's outbound tools (KOP-369). Each one acts on a person

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // The scoring and chain policy used to be welded to a blocking fmt.Scanln inside

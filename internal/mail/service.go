@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 	"net"
 	netmail "net/mail"
 	"net/smtp"

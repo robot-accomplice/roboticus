@@ -10,12 +10,12 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/configstate"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/errbus"
-	"kopos/internal/pipeline"
-	"kopos/internal/schedule"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/schedule"
 )
 
 // RunCronJobNow triggers immediate execution of a cron job through the same

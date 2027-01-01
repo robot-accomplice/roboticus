@@ -1,10 +1,10 @@
 package pipeline
 
 import (
-	"kopos/internal/core"
-	"kopos/internal/pipeline/pathroots"
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/pipeline/turnsettings"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/pathroots"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/turnsettings"
 )
 
 // ApplyHotConfig live-updates hot-reloadable pipeline settings and path roots

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/keystore"
-	"kopos/internal/testutil"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/keystore"
+	"roboticus/internal/testutil"
 )
 
 func TestAuthCmd_DoesNotUseProviderKeyAPILoopback(t *testing.T) {

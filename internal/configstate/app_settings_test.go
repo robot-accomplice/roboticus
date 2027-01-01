@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/keystore"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/keystore"
+	"roboticus/internal/testutil"
 )
 
 var (

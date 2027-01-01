@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 func TestRescoreExerciseResults_CodingPassGateMatchesLiveRun(t *testing.T) {

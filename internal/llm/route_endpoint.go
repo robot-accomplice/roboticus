@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // providerURLForRoute returns the registered base URL of the provider serving a

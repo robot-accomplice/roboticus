@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 func isolateUpdateDaemonEndpoint(t *testing.T) {

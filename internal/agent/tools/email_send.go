@@ -11,8 +11,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/mail"
+	"roboticus/internal/core"
+	"roboticus/internal/mail"
 )
 
 // MailSender is the send seam of the send_email tool (KOP-293 gap 7).

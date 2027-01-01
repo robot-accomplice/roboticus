@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // ListSessionsTool lets the agent inspect recent sessions in its own store

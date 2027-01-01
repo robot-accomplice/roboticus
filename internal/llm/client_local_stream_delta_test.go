@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestReadOpenAISSEToResponse_ForwardsContentDeltasOnly(t *testing.T) {

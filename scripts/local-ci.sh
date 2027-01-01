@@ -66,7 +66,7 @@ step "lint: golangci-lint"     bash "$self/golangci-pin.sh"
 # Same split as ci.yml: internal/db runs alone with 45m, everything else with 30m.
 # One combined ./... run applied 30m to db and timed it out (see ci.yml db shard note).
 step "test: race, all packages except internal/db" \
-  bash -c "go test -race -timeout 30m \$(go list ./... | grep -v '^kopos/internal/db')"
+  bash -c "go test -race -timeout 30m \$(go list ./... | grep -v '^roboticus/internal/db')"
 step "test: race, internal/db" go test -race -timeout 45m ./internal/db/...
 step "integration: smoke"      go test -run '^TestSmoke_' -timeout 120s .
 for f in "FuzzInjectionDetector_CheckInput ./internal/agent/" "FuzzInjectionDetector_Sanitize ./internal/agent/" \

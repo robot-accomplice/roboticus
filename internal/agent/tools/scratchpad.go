@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/agent/memory"
-	"kopos/internal/db"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/db"
 )
 
 // ScratchpadTool gives the agent an externalized working surface for multi-stage work (GH KOP-22 (#253)).

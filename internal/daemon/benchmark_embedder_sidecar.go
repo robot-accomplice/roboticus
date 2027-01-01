@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // benchmarkEmbedderStartTimeout bounds the wait for a self-started embedder. It is shorter than the

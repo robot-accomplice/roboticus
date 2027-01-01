@@ -3,7 +3,7 @@ package voice
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestWhisperSpec_IsAliasOfCoreSpec pins the one property the alias exists for: sidecar

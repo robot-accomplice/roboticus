@@ -1,7 +1,7 @@
 package pipeline
 
 import (
-	"kopos/internal/pipeline/classify"
+	"roboticus/internal/pipeline/classify"
 	"testing"
 )
 

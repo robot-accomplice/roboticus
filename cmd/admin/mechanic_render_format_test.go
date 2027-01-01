@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/core"
-	"kopos/internal/mechanic"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/core"
+	"roboticus/internal/mechanic"
 )
 
 // TestPrintMechanicProposal_WrapsLongDetailWithinColumn pins the operator-raised fix:

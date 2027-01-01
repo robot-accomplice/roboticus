@@ -26,8 +26,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // TestM8_RelationsRoundTripThroughEpisodeSummary verifies that every

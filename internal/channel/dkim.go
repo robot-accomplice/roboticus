@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/mail"
+	"roboticus/internal/mail"
 )
 
 // DKIMStatus is the outcome of verifying one DKIM-Signature header (RFC 6376 / RFC 8601 words).

@@ -1,8 +1,8 @@
 package configstate
 
 import (
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // config_enum_registry.go is the single assembly point that ties each config enum

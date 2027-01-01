@@ -8,9 +8,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/channel"
-	"kopos/internal/db"
-	"kopos/internal/pipeline/inflight"
+	"roboticus/internal/channel"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/inflight"
 )
 
 type inFlightTurnLister interface {

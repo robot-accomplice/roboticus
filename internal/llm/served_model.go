@@ -9,7 +9,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // servedModelProbeTimeout bounds one served-model probe. The endpoint is a loopback metadata

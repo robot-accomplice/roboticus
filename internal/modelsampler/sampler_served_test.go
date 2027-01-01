@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // servedCfg is a local openai-format provider on a llama-server, as on loyd: the configured

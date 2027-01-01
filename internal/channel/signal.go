@@ -11,8 +11,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/httpx"
-	"kopos/internal/ratelimit"
+	"roboticus/internal/httpx"
+	"roboticus/internal/ratelimit"
 )
 
 // SignalConfig holds Signal adapter configuration.

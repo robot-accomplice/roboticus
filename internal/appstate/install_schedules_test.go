@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/configstate"
-	"kopos/internal/core"
-	"kopos/internal/cronstate"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
+	"roboticus/internal/cronstate"
 )
 
 var linearDecls = []configstate.AppSettingDecl{{Key: "linear_api_key", Type: "secret", Feature: "linear_sync"}}

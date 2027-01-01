@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestPartitionByTopic_KeepsToolExchangeAtomicWhenAssistantIsOffTopic(t *testing.T) {

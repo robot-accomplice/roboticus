@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // The drift test that used to live here (TestSidecarChatProviderName_MatchesCoreRoutePrefix) held

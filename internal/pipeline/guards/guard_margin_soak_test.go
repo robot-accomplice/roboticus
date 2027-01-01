@@ -17,8 +17,8 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/classify"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/classify"
 )
 
 func TestGuardSemanticBenignNoFalsePositive(t *testing.T) {

@@ -12,7 +12,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"gopkg.in/yaml.v3"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // Type distinguishes between structured and instruction skills.

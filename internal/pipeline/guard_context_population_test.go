@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 func TestBuildGuardContext_PopulatesPipelineHintsAndStoreBackedFields(t *testing.T) {

@@ -3,8 +3,8 @@ package daemon
 import (
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/hardware"
+	"roboticus/internal/core"
+	"roboticus/internal/hardware"
 )
 
 // Sidecar CPU-thread sizing. A fixed thread count (the old chatThreads=4) pinned a

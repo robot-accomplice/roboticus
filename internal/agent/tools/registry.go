@@ -8,8 +8,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/llm"
-	"kopos/internal/plugin"
+	"roboticus/internal/llm"
+	"roboticus/internal/plugin"
 )
 
 // Registry manages available tools for an agent.

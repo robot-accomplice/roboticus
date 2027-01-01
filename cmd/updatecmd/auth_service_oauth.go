@@ -6,11 +6,11 @@ import (
 	"io"
 	"strings"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/calendarruntime"
-	"kopos/internal/keystore"
-	"kopos/internal/mailruntime"
-	"kopos/internal/oauth"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/calendarruntime"
+	"roboticus/internal/keystore"
+	"roboticus/internal/mailruntime"
+	"roboticus/internal/oauth"
 )
 
 type serviceOAuthPreset struct {

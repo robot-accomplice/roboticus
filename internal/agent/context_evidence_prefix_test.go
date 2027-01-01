@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // promptDivergence returns the first index at which cur stops repeating prev, or -1 when cur

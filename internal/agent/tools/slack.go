@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/slackapi"
+	"roboticus/internal/core"
+	"roboticus/internal/slackapi"
 )
 
 // SlackReader is the Slack Web API surface the Slack read tools use. *slackapi.Client satisfies

@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/cmd/updatecmd"
-	"kopos/internal/core"
-	"kopos/internal/plugin"
-	"kopos/internal/pluginstate"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/cmd/updatecmd"
+	"roboticus/internal/core"
+	"roboticus/internal/plugin"
+	"roboticus/internal/pluginstate"
 )
 
 func TestPluginsCmds_DoNotUsePluginsAPILoopback(t *testing.T) {

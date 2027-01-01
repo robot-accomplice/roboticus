@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // The grounding gate's threshold, measured on the embedder the product ships. Run under

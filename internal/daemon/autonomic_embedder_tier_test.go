@@ -3,9 +3,9 @@ package daemon
 import (
 	"testing"
 
-	"kopos/internal/api"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/api"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // WHY (KOP-457): the autonomic report runs on every maintenance tick. Without the live tier its

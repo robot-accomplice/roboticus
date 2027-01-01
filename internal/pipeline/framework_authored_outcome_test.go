@@ -5,7 +5,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 // The control: a MODEL answer through the same finalize must carry NEITHER marker. Marking a model answer as

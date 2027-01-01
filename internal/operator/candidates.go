@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // sessionQuerier is the minimal slice of *db.Store that DetectCandidates needs,

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/classify"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/classify"
 )
 
 // newSoakIntentClassifier builds the intent classifier on the bundled embedder the product ships.

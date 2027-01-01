@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // MemoryRef names one memory row: the table and its id.

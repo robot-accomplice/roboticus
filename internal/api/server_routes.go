@@ -6,9 +6,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/api/routes"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/api/routes"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // registerPublicRoutes registers the unauthenticated routes (health, agent

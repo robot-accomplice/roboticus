@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/agency"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/agency"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 func TestBuildSnapshot_IncludesConfigAndAuditState(t *testing.T) {

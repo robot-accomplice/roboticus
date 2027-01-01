@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // pruneUnreachableBundledChat must drop ONLY the bundled-llama.cpp provider when the

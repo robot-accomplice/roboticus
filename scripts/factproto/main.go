@@ -37,11 +37,11 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/agent/memory"
-	"kopos/internal/core"
-	"kopos/internal/daemon"
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 const (

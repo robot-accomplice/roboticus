@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/oauth"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/oauth"
 )
 
 func openKeystore(t *testing.T, entries map[string]string) *keystore.Keystore {

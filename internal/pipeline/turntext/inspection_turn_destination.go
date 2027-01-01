@@ -1,7 +1,7 @@
 package turntext
 
 import (
-	"kopos/internal/pipeline/classify"
+	"roboticus/internal/pipeline/classify"
 	"regexp"
 	"strings"
 )

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestContextBuilder_TagsFinalRequestFootprintCategories(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // LLMRerankerConfig controls the optional semantic reranking stage that runs

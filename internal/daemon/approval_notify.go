@@ -22,10 +22,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/agent/tools"
-	"kopos/internal/channel"
-	"kopos/internal/core"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
 )
 
 // approvalNoticeTimeout bounds one send. The notice is best-effort, so a slow channel must not

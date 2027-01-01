@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/browser"
+	"roboticus/internal/browser"
 )
 
 type screenshotStubBrowser struct{ data string }

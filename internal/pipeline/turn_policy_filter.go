@@ -3,9 +3,9 @@ package pipeline
 
 import (
 	"context"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/turnpolicy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/turnpolicy"
 	"sort"
 	"strings"
 )

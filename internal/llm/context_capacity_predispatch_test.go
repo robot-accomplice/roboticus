@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // KOP-201. A request larger than the model's context window must be refused BEFORE it is

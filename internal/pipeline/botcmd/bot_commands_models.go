@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/session"
+	"roboticus/internal/core"
+	"roboticus/internal/session"
 )
 
 

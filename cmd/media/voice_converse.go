@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/channel"
-	"kopos/internal/daemon"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline"
-	"kopos/internal/voice"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/channel"
+	"roboticus/internal/daemon"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/voice"
 
 	"github.com/spf13/cobra"
 )

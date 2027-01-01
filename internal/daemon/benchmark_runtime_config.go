@@ -5,15 +5,15 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent"
-	"kopos/internal/agent/memory"
-	"kopos/internal/agent/policy"
-	"kopos/internal/agent/skills"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/errbus"
-	"kopos/internal/keystore"
-	"kopos/internal/llm"
+	"roboticus/internal/agent"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/agent/skills"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
+	"roboticus/internal/keystore"
+	"roboticus/internal/llm"
 )
 
 // This file holds the per-subsystem config builders for the benchmark/local

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/api"
-	"kopos/internal/llm"
+	"roboticus/internal/api"
+	"roboticus/internal/llm"
 )
 
 // validatingSidecar serves /health and an OpenAI-compatible /v1/embeddings that

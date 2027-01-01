@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // GetTurnTraceTool lets the agent inspect the stage-level pipeline trace for a

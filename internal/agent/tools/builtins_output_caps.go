@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // effectiveListDirectoryMaxEntries resolves the entry cap for list_directory.

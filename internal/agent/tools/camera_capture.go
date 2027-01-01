@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/camera"
-	"kopos/internal/llm"
+	"roboticus/internal/camera"
+	"roboticus/internal/llm"
 )
 
 // CameraCaptureTool lets the agent take a single still photo when the user asks it

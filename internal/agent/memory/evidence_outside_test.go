@@ -2,11 +2,11 @@ package memory
 
 import (
 	"context"
-	"kopos/internal/core"
+	"roboticus/internal/core"
 	"strings"
 	"testing"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 // Only a band row from source extraction (label outside:<tool>) carries an outside author's text.

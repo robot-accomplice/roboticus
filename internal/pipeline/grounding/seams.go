@@ -5,8 +5,8 @@ package grounding
 import (
 	"context"
 
-	"kopos/internal/productknowledge"
-	"kopos/internal/session"
+	"roboticus/internal/productknowledge"
+	"roboticus/internal/session"
 )
 
 // ConfiguredAccessSummarizer provides runtime-owned integration access truth

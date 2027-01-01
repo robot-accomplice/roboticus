@@ -3,7 +3,7 @@ package trace
 import (
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
+	agenttools "roboticus/internal/agent/tools"
 )
 
 // The ranking inputs (query text, vector widths, full ranked scores) must reach

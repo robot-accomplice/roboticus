@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ResolvePeerToken expands an "env:VAR" token reference or returns the trimmed literal.

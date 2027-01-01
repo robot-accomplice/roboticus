@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"kopos/internal/calendar"
+	"roboticus/internal/calendar"
 )
 
 // engineUIDSuffix marks an event the engine created. calendar.Client.UpdateEvent replaces the whole

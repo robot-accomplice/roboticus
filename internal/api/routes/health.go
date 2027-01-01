@@ -12,10 +12,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	buildversion "kopos/internal/version"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	buildversion "roboticus/internal/version"
 )
 
 // healthStoreProbeTimeout bounds the store readiness probe inside /api/health. Short on purpose:

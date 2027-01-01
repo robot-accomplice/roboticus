@@ -9,7 +9,7 @@ package calendar
 import (
 	"time"
 
-	"kopos/internal/ical"
+	"roboticus/internal/ical"
 )
 
 // Event is one VEVENT. See ical.Event.

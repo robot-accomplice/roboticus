@@ -7,7 +7,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent/skills"
+	"roboticus/internal/agent/skills"
 )
 
 // SkillFeatureGate reports which required settings of an app feature are unset.

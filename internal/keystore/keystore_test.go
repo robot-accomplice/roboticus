@@ -1,7 +1,7 @@
 package keystore
 
 import (
-	"kopos/internal/core"
+	"roboticus/internal/core"
 	"os"
 	"path/filepath"
 	"testing"

@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 const (

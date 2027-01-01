@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // Jon, 2026-11-17: "Only the operator may instruct the EA to do anything." Direct stages and

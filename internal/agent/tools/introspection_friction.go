@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // GetFrictionReportTool aggregates operational friction metrics from turn_diagnostics

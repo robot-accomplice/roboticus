@@ -5,7 +5,7 @@ package tools
 import (
 	"context"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // appendTierPriorityIndexEntries fills remaining slots with tier-priority top-N

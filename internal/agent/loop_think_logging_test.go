@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // systemHeadDigest is the ONLY log field that answers "did the cacheable prefix move?".

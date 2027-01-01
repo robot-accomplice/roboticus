@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // WHY. C7's value is that the model's words reach the keyword leg; its cost is a model call per

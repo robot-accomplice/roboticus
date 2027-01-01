@@ -4,7 +4,7 @@ import (
 	"strings"
 	"unicode"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 const defaultUserVerbatimMaxRunes = 240

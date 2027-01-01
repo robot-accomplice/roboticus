@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/posturn"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/posturn"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 // KOP-311: episodic rows made from a turn that read outside-author text carry the mark, so

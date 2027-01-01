@@ -15,7 +15,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/slackapi"
+	"roboticus/internal/slackapi"
 )
 
 const (

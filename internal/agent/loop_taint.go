@@ -11,11 +11,11 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent/policy"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/ledgervocab"
-	"kopos/internal/llm"
-	sessionpkg "kopos/internal/session"
+	"roboticus/internal/agent/policy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/ledgervocab"
+	"roboticus/internal/llm"
+	sessionpkg "roboticus/internal/session"
 )
 
 // The argument match. A value of up to taintWindowChars is compared whole. A longer value is

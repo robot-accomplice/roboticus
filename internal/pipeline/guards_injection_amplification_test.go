@@ -9,8 +9,8 @@
 package pipeline
 
 import (
-	"kopos/internal/pipeline/retrypolicy"
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/pipeline/retrypolicy"
+	"roboticus/internal/pipeline/turntext"
 	"strings"
 	"testing"
 )

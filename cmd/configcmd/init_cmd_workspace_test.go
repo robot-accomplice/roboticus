@@ -3,7 +3,7 @@ package configcmd
 import (
 	"bytes"
 	"io"
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 	"os"
 	"path/filepath"
 	"runtime"

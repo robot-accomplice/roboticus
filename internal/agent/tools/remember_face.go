@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/camera"
+	"roboticus/internal/camera"
 )
 
 // FaceIdentityService is the narrow daemon seam that remember_face drives.

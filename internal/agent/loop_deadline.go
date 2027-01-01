@@ -6,7 +6,7 @@ import (
 	"context"
 	"time"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 const (

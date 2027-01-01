@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/mail"
+	"roboticus/internal/mail"
 )
 
 var testNow = time.Unix(1_800_000_000, 0)

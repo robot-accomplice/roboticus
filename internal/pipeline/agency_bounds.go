@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/agency"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/agency"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // AgencyBoundsSnapshot is the dashboard/API read model for the Decision C questionnaire,

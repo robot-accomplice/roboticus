@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // KOP-418 site 4. vince and arnold declare the chat sidecar as [providers.local-qwen], not under

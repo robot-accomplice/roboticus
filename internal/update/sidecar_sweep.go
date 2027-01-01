@@ -14,7 +14,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/osutil"
+	"roboticus/internal/osutil"
 )
 
 // sidecarSweepMinAge is how long a <exe>.old* sidecar must exist before

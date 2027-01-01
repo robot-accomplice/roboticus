@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/netguard"
-	"kopos/internal/textutil"
+	"roboticus/internal/core"
+	"roboticus/internal/netguard"
+	"roboticus/internal/textutil"
 )
 
 // WebSearchTool performs web searches using a configurable search API.

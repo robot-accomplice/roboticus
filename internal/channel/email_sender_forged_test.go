@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/mail"
+	"roboticus/internal/core"
+	"roboticus/internal/mail"
 )
 
 // recvRaw pushes one raw message through the adapter and returns the verdict Recv attaches.

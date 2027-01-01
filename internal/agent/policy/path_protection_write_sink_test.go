@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/pathargs"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/pathargs"
 )
 
 // writeSinkRegistry registers the two builtin write sinks, as the daemon does. The rules learn

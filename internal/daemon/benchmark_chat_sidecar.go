@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // benchmarkChatSidecarStartTimeout bounds the wait for a self-started chat host to serve. It is

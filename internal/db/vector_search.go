@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/vecmath"
+	"roboticus/internal/vecmath"
 )
 
 // WHY. Candidate C3 of the memory search bake-off (docs/decisions/2026-12-09-memory-search.md):

@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
+	agenttools "roboticus/internal/agent/tools"
 )
 
 // A replay counts only earlier SUCCESSFUL runs. The count read the "Error: " text prefix, so it

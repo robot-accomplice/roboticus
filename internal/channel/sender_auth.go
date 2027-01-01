@@ -4,7 +4,7 @@ import (
 	netmail "net/mail"
 	"strings"
 
-	"kopos/internal/mail"
+	"roboticus/internal/mail"
 )
 
 // SenderAuthVerdict is the single decision about whether an inbound email really came from the

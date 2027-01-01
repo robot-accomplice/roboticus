@@ -13,8 +13,8 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
-	"kopos/internal/core"
-	"kopos/internal/daemon"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
 )
 
 // warnIfDaemonRunningOnInstance warns (does not block) when a kopos daemon is live

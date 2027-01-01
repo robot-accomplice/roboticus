@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/agency"
-	"kopos/internal/core"
+	"roboticus/internal/agency"
+	"roboticus/internal/core"
 )
 
 // TestStartAgencyLoop_SkippedWhenStopping is the v1.2.0 audit CRITICAL fix for

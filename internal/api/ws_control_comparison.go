@@ -9,9 +9,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/api/routes"
-	"kopos/internal/db"
-	"kopos/internal/pipeline"
+	"roboticus/internal/api/routes"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline"
 )
 
 // handleComparisonRunExerciseControl starts a background exercise of one model

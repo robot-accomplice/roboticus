@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // A hard guard block returns core.ErrPolicy (wrapped by pipeline as core.ErrLLM).

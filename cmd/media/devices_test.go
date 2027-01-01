@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/mediadevices"
+	"roboticus/internal/core"
+	"roboticus/internal/mediadevices"
 )
 
 func TestFormatMediaDevicesTableUsesSharedTableGrammar(t *testing.T) {

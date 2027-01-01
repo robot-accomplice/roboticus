@@ -4,7 +4,7 @@ import (
 	"os"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 
 	"github.com/spf13/viper"
 )

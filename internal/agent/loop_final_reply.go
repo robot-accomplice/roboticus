@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
 )
 
 // finalReplyInstruction asks the model to write the reply when the loop ends without one. The model,

@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
+	"roboticus/cmd/internal/testhelp"
 )
 
 // TestEffectiveConfigPathAbs_AbsolutizesRelative is the v1.0.6 P2-H

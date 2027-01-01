@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestConfigFromCoreEntry_AuthTokenPropagatesToHeadersAndEnv(t *testing.T) {

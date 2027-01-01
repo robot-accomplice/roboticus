@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // SearchCapabilitiesName is the model-visible name of the capability search tool.

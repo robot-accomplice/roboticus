@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 const (

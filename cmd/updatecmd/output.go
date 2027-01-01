@@ -3,7 +3,7 @@ package updatecmd
 import (
 	"fmt"
 
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 )
 
 const updateFieldLabelWidth = 16

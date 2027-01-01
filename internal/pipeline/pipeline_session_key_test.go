@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // The Telegram handler (daemon_handlers.go) builds the channel Input with no AgentID, and session

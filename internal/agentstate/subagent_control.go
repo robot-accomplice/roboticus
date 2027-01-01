@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 type SubagentMutationRequest struct {

@@ -11,9 +11,9 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/viper"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 // TestRenameAgent_UpdatesConfigAndAllPersonalityFiles verifies KOP-389:

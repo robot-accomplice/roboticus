@@ -8,7 +8,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // SetHome redirects the user home directory for the duration of the test, on every OS.

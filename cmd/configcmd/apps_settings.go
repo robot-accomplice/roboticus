@@ -10,9 +10,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/internal/appstate"
-	"kopos/internal/configstate"
-	"kopos/internal/core"
+	"roboticus/internal/appstate"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
 )
 
 // Values the settings listing prints in place of a stored value.

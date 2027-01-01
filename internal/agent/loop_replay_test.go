@@ -5,10 +5,10 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/agent/policy"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/policy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 func TestLoop_SuppressesReplayOfSuccessfulSideEffectingToolCalls(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 )
 
 func printSeatFitnessRows(rows []comparisonRow) {

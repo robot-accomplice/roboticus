@@ -10,9 +10,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	scheduler "kopos/internal/schedule"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	scheduler "roboticus/internal/schedule"
 )
 
 func CreateJob(ctx context.Context, store *db.Store, name, expr, configuredAgentID string, creatorAuthority core.AuthorityLevel) (map[string]any, error) {

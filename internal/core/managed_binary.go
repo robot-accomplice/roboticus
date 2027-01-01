@@ -8,7 +8,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/osutil"
+	"roboticus/internal/osutil"
 )
 
 // installMarker records where an installer placed the kopos binary. Under the

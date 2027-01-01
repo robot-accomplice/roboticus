@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // deadWhisperEndpoint is a loopback address nothing can be listening on: port 1 is

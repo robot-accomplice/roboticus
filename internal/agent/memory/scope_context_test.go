@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 func TestScopesFrom_NoConstraintsMeansNoFilterAndUnchangedCtx(t *testing.T) {

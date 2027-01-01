@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/agent/skills"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/skills"
+	"roboticus/internal/llm"
 )
 
 // CapabilitySearchMatchLimit caps how many matches one search returns.

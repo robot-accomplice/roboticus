@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // agency_candidates_repo.go owns the SQL that selects durable state the agency

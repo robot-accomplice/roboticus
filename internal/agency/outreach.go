@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // OutreachState is what the store knows about past unasked messages.

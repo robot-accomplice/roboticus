@@ -18,11 +18,11 @@ import (
 	"strings"
 	"time"
 
-	memorycore "kopos/internal/agent/memory"
-	"kopos/internal/core"
-	"kopos/internal/daemon"
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	memorycore "roboticus/internal/agent/memory"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 // topK is the limit the episodic and semantic tiers pass to the search legs.

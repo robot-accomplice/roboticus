@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/pipeline/turndiag"
 )
 
 // The scaffold filters used to be three hand-copied detect/record/blank branches

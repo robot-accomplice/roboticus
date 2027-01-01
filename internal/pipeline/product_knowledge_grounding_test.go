@@ -6,8 +6,8 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/productknowledge"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/productknowledge"
 )
 
 type stubGrounder struct{ g productknowledge.Grounding }

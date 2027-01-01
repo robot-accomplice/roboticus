@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // Lessons are part of the fixed head (docs/design/dreaming-corrections.md). They sit before the

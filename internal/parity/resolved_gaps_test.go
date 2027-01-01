@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/schedule"
+	"roboticus/internal/schedule"
 )
 
 // Four "_Documented" tests were removed from this file. Their bodies were t.Log calls restating the

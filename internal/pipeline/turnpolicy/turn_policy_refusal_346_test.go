@@ -3,10 +3,10 @@ package turnpolicy
 import (
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/perception"
-	"kopos/internal/pipeline/tasksynth"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/perception"
+	"roboticus/internal/pipeline/tasksynth"
 )
 
 // TestDeriveTurnEnvelopePolicyClassified_SemanticWriteIntentAndHarmlessSurface_356

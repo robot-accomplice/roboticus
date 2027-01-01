@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestResolveLocalCacheSlot_IsolatesVoiceChatAndBackground(t *testing.T) {

@@ -5,9 +5,9 @@ import (
 	"reflect"
 	"strings"
 
-	"kopos/internal/configstate"
-	"kopos/internal/core"
-	"kopos/internal/selfknowledge"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
+	"roboticus/internal/selfknowledge"
 )
 
 // FieldRecord is one leaf config field: its identity, source location, and everything needed to

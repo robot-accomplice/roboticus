@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
+	agenttools "roboticus/internal/agent/tools"
 )
 
 func TestToolFinishedEventDetails_RecordsRecalledMemorySourceTurnIDs(t *testing.T) {

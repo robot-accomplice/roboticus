@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/testutil"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/testutil"
 )
 
 func TestCompareVersions(t *testing.T) {

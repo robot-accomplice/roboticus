@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/httpx"
-	"kopos/internal/slackapi"
+	"roboticus/internal/httpx"
+	"roboticus/internal/slackapi"
 )
 
 const (

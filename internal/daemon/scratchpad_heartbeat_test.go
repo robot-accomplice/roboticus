@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 func scratchpadHeartbeatDaemon(t *testing.T) (*Daemon, *db.Store, context.Context) {

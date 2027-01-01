@@ -30,7 +30,7 @@ package mechanic
 
 import (
 	"context"
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 	"os"
 	"path/filepath"
 	"regexp"

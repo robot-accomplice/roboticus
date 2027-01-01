@@ -25,10 +25,10 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/llm"
-	"kopos/internal/mechanic"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/llm"
+	"roboticus/internal/mechanic"
 )
 
 // BuildMechanicWorkspaceJudgeFromConfig builds a bounded workspace grounding judge

@@ -10,10 +10,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	memorycore "kopos/internal/agent/memory"
-	"kopos/internal/core"
-	"kopos/internal/daemon"
+	"roboticus/cmd/internal/cmdutil"
+	memorycore "roboticus/internal/agent/memory"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
 )
 
 // recallCurvePath is where each run is appended: one JSON line per run, the learning curve of

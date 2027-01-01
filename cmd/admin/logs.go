@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 
 	"github.com/spf13/cobra"
 )

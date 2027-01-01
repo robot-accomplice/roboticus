@@ -3,7 +3,7 @@ package tasksynth
 import (
 	"testing"
 
-	"kopos/internal/pipeline/classify"
+	"roboticus/internal/pipeline/classify"
 )
 
 // KOP-24: General-knowledge questions without lexical markers ("explain", "why", "how")

@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 func TestClassifyLegacyExerciseError_ProviderContractSignatures(t *testing.T) {

@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/cmd/updatecmd"
-	"kopos/internal/db"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/cmd/updatecmd"
+	"roboticus/internal/db"
 )
 
 func TestSkillsReadCmds_DoNotUseSkillsAPILoopback(t *testing.T) {

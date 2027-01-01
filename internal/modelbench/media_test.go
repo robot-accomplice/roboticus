@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/llm"
-	"kopos/internal/voice"
+	"roboticus/internal/llm"
+	"roboticus/internal/voice"
 )
 
 func TestRunFixtureMediaBenchmarksCoversRequiredFamilies(t *testing.T) {

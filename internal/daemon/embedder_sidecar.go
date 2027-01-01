@@ -10,8 +10,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/llm"
-	"kopos/internal/proc"
+	"roboticus/internal/llm"
+	"roboticus/internal/proc"
 )
 
 // embedderSidecarHealthTimeout bounds a single health probe so a hung llama-server

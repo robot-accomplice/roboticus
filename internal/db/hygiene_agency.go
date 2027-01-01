@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // dedupToolFactAccretionSQL collapses duplicate 'tool-fact:' working-memory

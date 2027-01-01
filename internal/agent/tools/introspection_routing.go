@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // RoutingStatusProvider is the narrow read-only seam GetRoutingStatusTool reads

@@ -7,10 +7,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/compaction"
-	"kopos/internal/db"
-	"kopos/internal/errbus"
-	"kopos/internal/llm"
+	"roboticus/internal/compaction"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
+	"roboticus/internal/llm"
 )
 
 // Compaction runner — the RUNTIME digest route.

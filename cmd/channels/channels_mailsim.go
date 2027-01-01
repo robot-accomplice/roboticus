@@ -8,7 +8,7 @@ import (
 	"strings"
 	"syscall"
 
-	"kopos/internal/mailsim"
+	"roboticus/internal/mailsim"
 
 	"github.com/spf13/cobra"
 )

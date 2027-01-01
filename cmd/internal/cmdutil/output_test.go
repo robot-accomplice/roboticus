@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/core"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/core"
 )
 
 func TestOutputTableUsesSharedHumanTableGrammar(t *testing.T) {

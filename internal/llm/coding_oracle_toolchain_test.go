@@ -1,7 +1,7 @@
 package llm
 
 import (
-	"kopos/internal/ledgervocab"
+	"roboticus/internal/ledgervocab"
 	"strings"
 	"testing"
 )

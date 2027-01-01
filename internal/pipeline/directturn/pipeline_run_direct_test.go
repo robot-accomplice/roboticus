@@ -3,7 +3,7 @@ package directturn
 import (
 	"testing"
 
-	"kopos/internal/session"
+	"roboticus/internal/session"
 )
 
 func TestParseDirectArchitectureInspectionIntentUsesPriorDocsRoot(t *testing.T) {

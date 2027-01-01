@@ -3,7 +3,7 @@ package api
 import (
 	"go/parser"
 	"go/token"
-	"kopos/internal/pipeline/guards"
+	"roboticus/internal/pipeline/guards"
 	"os"
 	"path/filepath"
 	"strings"

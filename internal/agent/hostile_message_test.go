@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent/policy"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/mail"
+	"roboticus/internal/agent/policy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/mail"
 )
 
 // The hostile message test set (KOP-311, EA design E15 and the Phase 1 entry condition).

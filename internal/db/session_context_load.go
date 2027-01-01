@@ -3,7 +3,7 @@ package db
 import (
 	"context"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ContextMessageRow is one persisted conversation message projected for a context

@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/configstate"
-	"kopos/internal/testutil"
+	"roboticus/internal/configstate"
+	"roboticus/internal/testutil"
 )
 
 var routeDecls = []configstate.AppSettingDecl{

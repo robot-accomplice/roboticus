@@ -3,7 +3,7 @@ package pipeline
 import (
 	"context"
 
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/pipeline/turndiag"
 )
 
 // diagSink builds the turndiag.Sink for this pipeline. It is built on each call, so a test

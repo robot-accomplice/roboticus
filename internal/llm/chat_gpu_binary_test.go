@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestChatSidecarGPUBinaryPath encodes the broad-GPU selection contract: the chat sidecar must

@@ -1,7 +1,7 @@
 package guards
 
 import (
-	"kopos/internal/ledgervocab"
+	"roboticus/internal/ledgervocab"
 	"testing"
 )
 

@@ -3,7 +3,7 @@ package policy
 import (
 	"testing"
 
-	"kopos/internal/agent/tools"
+	"roboticus/internal/agent/tools"
 )
 
 func TestPathProtection_FirmwareIsReadOnlyWhileOSIsWritable(t *testing.T) {

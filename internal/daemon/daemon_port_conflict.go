@@ -12,7 +12,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/proc/procinspect"
+	"roboticus/internal/proc/procinspect"
 )
 
 // koposProcessMarker identifies one of our own processes in a command line, so the port-conflict

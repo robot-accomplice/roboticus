@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/mechanic"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/mechanic"
 )
 
 // TestBuildMechanicWorkspaceJudgeFromConfig covers the CLI seam: a judge is built

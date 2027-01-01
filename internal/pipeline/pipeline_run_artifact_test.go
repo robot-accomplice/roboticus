@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/testutil"
 )
 
 func TestPipeline_ArtifactBlockedDestinationDirectReturnsConcreteBlocker(t *testing.T) {

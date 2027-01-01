@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/pipeline/turnpolicy"
-	"kopos/internal/pipeline/turnsettings"
-	"kopos/internal/pipeline/workledger"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/turnpolicy"
+	"roboticus/internal/pipeline/turnsettings"
+	"roboticus/internal/pipeline/workledger"
 )
 
 // RECORDED (suite at c914f0db, long_mixed_topic_continuity, session e9e6bcb9): the roadmap search,

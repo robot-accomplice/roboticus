@@ -12,7 +12,7 @@ package tools
 import (
 	"strings"
 
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 )
 
 // ToolCatalogDescriptionChars bounds EACH catalog row's description.

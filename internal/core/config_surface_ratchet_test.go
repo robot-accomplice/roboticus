@@ -101,7 +101,7 @@ func collectConfigLeafFields(typ reflect.Type, prefix string, out *[]configLeafF
 		for ft.Kind() == reflect.Pointer {
 			ft = ft.Elem()
 		}
-		if ft.Kind() == reflect.Struct && strings.HasPrefix(ft.PkgPath(), "kopos/") {
+		if ft.Kind() == reflect.Struct && strings.HasPrefix(ft.PkgPath(), "roboticus/") {
 			collectConfigLeafFields(ft, fullPath, out)
 			continue
 		}

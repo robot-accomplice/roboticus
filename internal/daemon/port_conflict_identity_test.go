@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/proc/procinspect"
+	"roboticus/internal/proc/procinspect"
 )
 
 // Holding our port does not make a process ours.

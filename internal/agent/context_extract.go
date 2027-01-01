@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // compact applies the compaction stage to a message.

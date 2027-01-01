@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"kopos/cmd"
-	"kopos/internal/security"
+	"roboticus/cmd"
+	"roboticus/internal/security"
 )
 
 func main() {

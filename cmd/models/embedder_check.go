@@ -13,10 +13,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/daemon"
-	"kopos/internal/llm"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
+	"roboticus/internal/llm"
 )
 
 // modelsEmbedderCheckCmd is the release gate for the foundational embedder: it

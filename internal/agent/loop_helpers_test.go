@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
 )
 
 // mockCompleter returns predetermined responses.

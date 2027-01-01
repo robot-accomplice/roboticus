@@ -17,10 +17,10 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/browser"
-	"kopos/internal/browserruntime"
-	"kopos/internal/core"
-	"kopos/internal/osutil"
+	"roboticus/internal/browser"
+	"roboticus/internal/browserruntime"
+	"roboticus/internal/core"
+	"roboticus/internal/osutil"
 )
 
 const (

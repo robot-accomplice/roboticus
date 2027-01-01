@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 func TestAnthropicPromptCaching_SystemAndThreeBreakpoints(t *testing.T) {

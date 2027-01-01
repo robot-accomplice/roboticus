@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // Recorded 2026-12-08 (turn cf9d12b2): the model's last call asked for list_mail_folders {} three

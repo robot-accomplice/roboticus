@@ -3,7 +3,7 @@ package models
 import (
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestEmbedderCheckRuntimePinSkipsOnlyBundledSidecar(t *testing.T) {

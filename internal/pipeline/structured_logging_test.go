@@ -9,7 +9,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/pipeline/turndiag"
 )
 
 func TestPipelineCompletionLogCarriesStableLLMField(t *testing.T) {

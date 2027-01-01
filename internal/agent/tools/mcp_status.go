@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/mcp"
+	"roboticus/internal/core"
+	"roboticus/internal/mcp"
 )
 
 // mcpStatusProvider is the narrow seam McpStatusTool needs from the MCP connection

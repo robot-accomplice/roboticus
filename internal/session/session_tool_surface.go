@@ -1,7 +1,7 @@
 package session
 
 import (
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 	"strings"
 )
 
