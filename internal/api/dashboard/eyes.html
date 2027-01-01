@@ -681,7 +681,7 @@
           ctx.shadowBlur = 0;
           ctx.fillStyle = '#05070b';
           for (var dr = -radY; dr <= radY; dr++) {
-            var ry = eyeTop + (rowC + dr) * cell;
+            var minDc = null, maxDc = null;
             for (var dc = -radX; dc <= radX; dc++) {
               // Stepped rasterized block shape (knocked-out corners, never a smooth circle)
               if (Math.abs(dc) === radX && Math.abs(dr) === radY) continue;
@@ -690,8 +690,13 @@
                 var ny = dr / (radY + 0.25);
                 if (nx * nx + ny * ny > 1.05) continue;
               }
-              var rx = eyeLeft + (colC + dc) * cell;
-              ctx.fillRect(rx, ry, cell, cell);
+              if (minDc === null) minDc = dc;
+              maxDc = dc;
+            }
+            if (minDc !== null) {
+              var ry = eyeTop + (rowC + dr) * cell;
+              var rx = eyeLeft + (colC + minDc) * cell;
+              ctx.fillRect(rx, ry, (maxDc - minDc + 1) * cell, cell + 0.5);
             }
           }
           ctx.restore();
