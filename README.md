@@ -584,4 +584,8 @@ reserved. See [LICENSE](LICENSE).
 
 ---
 
+## Acknowledgments
+
+- **Casey ([cgro00/desk-robot](https://github.com/cgro00/desk-robot))** — inspiration for Roboticus's expressive eye emotion presets (modeled on the Rocky pack in `internal/api/dashboard/eyes.html`) and continuous camera gaze tracker (`internal/camera/tracker.go`).
+
 Built with Go, SQLite, and an unreasonable commitment to getting every detail right.

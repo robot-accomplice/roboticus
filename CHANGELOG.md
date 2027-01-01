@@ -12,7 +12,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Full `Kopos` to `Roboticus` rebrand:** Renamed Go module (`module roboticus`), CLI binary (`roboticus` / `roboticus.exe`), default config directory and files (`~/.roboticus/roboticus.toml`, `roboticus.db`, `roboticus.pid`, `roboticus.log`, `roboticus.plist`, `roboticus-speech`), environment variable prefix (`ROBOTICUS_*`), macOS Keychain service (`roboticus-keystore-master-key`), dashboard UI, documentation, and Architext data.
 - **Unified install, update, and release targets:** Updated `scripts/install.sh`, `scripts/install.ps1`, `cmd/updatecmd`, `scripts/build-voice-runtime.sh`, and `.github/workflows/release.yml` to target `robot-accomplice/roboticus` and `roboticus-*` release assets.
-- **CRT robotic eyes:** Unified outer eye rounding and matched tall rounded-rectangle pupil cutout in one horizontal CRT scanline rasterizer with uniform top/bottom scanline thickness, constant quantized pupil width, natural phosphor bloom, and a rasterized non-overlapping thinking ellipsis.
+- **CRT robotic eyes:** Unified outer eye rounding and matched tall rounded-rectangle pupil cutout in one horizontal CRT scanline rasterizer with uniform top/bottom scanline thickness, constant quantized pupil width, natural phosphor bloom, and a rasterized non-overlapping thinking ellipsis. Expressive eye emotion presets and continuous camera gaze tracking are inspired by Casey's [cgro00/desk-robot](https://github.com/cgro00/desk-robot) Rocky pack.
 
 ### Added
 
